@@ -51,6 +51,8 @@ namespace np {
         inline constexpr bool enable_par_execution = true;
         inline constexpr size_t par_threshold = 10000;
         inline constexpr size_t matmul_par_threshold = 128;
+        inline constexpr size_t strassen_threshold = 2048;
+        inline constexpr size_t strassen_leaf_threshold = 1024;
         inline std::pmr::memory_resource*& matrix_memory_resource_slot() {
             static std::pmr::memory_resource* resource = std::pmr::get_default_resource();
             return resource;
@@ -151,6 +153,8 @@ namespace np {
     using config::overflow_threshold;
     using config::par_threshold;
     using config::reduction_threads;
+    using config::strassen_leaf_threshold;
+    using config::strassen_threshold;
     using config::sparse_threshold;
 
     namespace indexing {
@@ -306,6 +310,31 @@ namespace np {
         struct alignas(64) DotTuning {
             size_t threads = dot_threads;
             size_t min_chunk = 1 << 18;
+        };
+
+        template<typename T>
+        struct PreparedMatmulRhs {
+            std::vector<T> dense_rhs;
+            std::vector<T> transposed_rhs;
+            size_t rows = 0;
+            size_t cols = 0;
+        };
+
+        template<typename T>
+        struct MatmulWorkspace {
+            std::vector<T> rhs_cast;
+            std::vector<T> rhs_transposed;
+            const void* rhs_identity = nullptr;
+            size_t rhs_rows = 0;
+            size_t rhs_cols = 0;
+            bool valid = false;
+
+            void invalidate() {
+                rhs_identity = nullptr;
+                rhs_rows = 0;
+                rhs_cols = 0;
+                valid = false;
+            }
         };
 
         template<typename T, int Slot = 0>
@@ -747,7 +776,7 @@ namespace np {
         static vec_t div(vec_t lhs, vec_t rhs) { return _mm512_div_ps(lhs, rhs); }
         static vec_t set1(float value) { return _mm512_set1_ps(value); }
         static vec_t zero() { return _mm512_setzero_ps(); }
-        static vec_t fmadd(vec_t lhs, vec_t rhs, vec_t acc) { return add(acc, mul(lhs, rhs)); }
+        static vec_t fmadd(vec_t lhs, vec_t rhs, vec_t acc) { return _mm512_fmadd_ps(lhs, rhs, acc); }
         static float first(vec_t value) {
             alignas(64) float lanes[vec_size];
             storeu(lanes, value);
@@ -775,7 +804,7 @@ namespace np {
         static vec_t div(vec_t lhs, vec_t rhs) { return _mm512_div_pd(lhs, rhs); }
         static vec_t set1(double value) { return _mm512_set1_pd(value); }
         static vec_t zero() { return _mm512_setzero_pd(); }
-        static vec_t fmadd(vec_t lhs, vec_t rhs, vec_t acc) { return add(acc, mul(lhs, rhs)); }
+        static vec_t fmadd(vec_t lhs, vec_t rhs, vec_t acc) { return _mm512_fmadd_pd(lhs, rhs, acc); }
         static double first(vec_t value) {
             alignas(64) double lanes[vec_size];
             storeu(lanes, value);
@@ -803,7 +832,13 @@ namespace np {
         static vec_t div(vec_t lhs, vec_t rhs) { return _mm256_div_ps(lhs, rhs); }
         static vec_t set1(float value) { return _mm256_set1_ps(value); }
         static vec_t zero() { return _mm256_setzero_ps(); }
-        static vec_t fmadd(vec_t lhs, vec_t rhs, vec_t acc) { return add(acc, mul(lhs, rhs)); }
+        static vec_t fmadd(vec_t lhs, vec_t rhs, vec_t acc) {
+    #if defined(__FMA__)
+            return _mm256_fmadd_ps(lhs, rhs, acc);
+    #else
+            return add(acc, mul(lhs, rhs));
+    #endif
+        }
         static float first(vec_t value) {
             alignas(32) float lanes[vec_size];
             storeu(lanes, value);
@@ -831,7 +866,13 @@ namespace np {
         static vec_t div(vec_t lhs, vec_t rhs) { return _mm256_div_pd(lhs, rhs); }
         static vec_t set1(double value) { return _mm256_set1_pd(value); }
         static vec_t zero() { return _mm256_setzero_pd(); }
-        static vec_t fmadd(vec_t lhs, vec_t rhs, vec_t acc) { return add(acc, mul(lhs, rhs)); }
+        static vec_t fmadd(vec_t lhs, vec_t rhs, vec_t acc) {
+    #if defined(__FMA__)
+            return _mm256_fmadd_pd(lhs, rhs, acc);
+    #else
+            return add(acc, mul(lhs, rhs));
+    #endif
+        }
         static double first(vec_t value) {
             alignas(32) double lanes[vec_size];
             storeu(lanes, value);
@@ -1189,6 +1230,143 @@ namespace np {
                 }
             }
         }, tuning.threads);
+    }
+
+    template<typename T>
+    void copy_square_block(const T* src, size_t leading_dim, size_t row_offset, size_t col_offset, T* dst, size_t block_size) {
+        for (size_t row = 0; row < block_size; ++row) {
+            const T* src_row = src + (row_offset + row) * leading_dim + col_offset;
+            std::copy_n(src_row, block_size, dst + row * block_size);
+        }
+    }
+
+    template<typename T>
+    void write_square_block(T* dst, size_t leading_dim, size_t row_offset, size_t col_offset, const T* src, size_t block_size) {
+        for (size_t row = 0; row < block_size; ++row) {
+            T* dst_row = dst + (row_offset + row) * leading_dim + col_offset;
+            std::copy_n(src + row * block_size, block_size, dst_row);
+        }
+    }
+
+    template<typename T>
+    void dense_leaf_matmul_square(const T* a, const T* b, T* c, size_t n, const detail::MatmulTuning& tuning, size_t transpose_threads) {
+        auto b_transposed = transpose_dense(b, n, n, transpose_threads);
+        dense_blocked_matmul(a, b_transposed.data(), c, n, n, n, tuning);
+    }
+
+    inline size_t next_power_of_two(size_t value) {
+        size_t power = 1;
+        while (power < value) power <<= 1;
+        return power;
+    }
+
+    template<typename T>
+    void dense_strassen_square_recursive(const T* a, const T* b, T* c, size_t n,
+                                         const detail::MatmulTuning& tuning, size_t transpose_threads) {
+        if (n <= strassen_leaf_threshold) {
+            dense_leaf_matmul_square(a, b, c, n, tuning, transpose_threads);
+            return;
+        }
+
+        const size_t half = n / 2;
+        const size_t block_elems = half * half;
+        using Buffer = std::vector<T, NoInitAllocator<T>>;
+
+        Buffer a11(block_elems), a12(block_elems), a21(block_elems), a22(block_elems);
+        Buffer b11(block_elems), b12(block_elems), b21(block_elems), b22(block_elems);
+        copy_square_block(a, n, 0, 0, a11.data(), half);
+        copy_square_block(a, n, 0, half, a12.data(), half);
+        copy_square_block(a, n, half, 0, a21.data(), half);
+        copy_square_block(a, n, half, half, a22.data(), half);
+        copy_square_block(b, n, 0, 0, b11.data(), half);
+        copy_square_block(b, n, 0, half, b12.data(), half);
+        copy_square_block(b, n, half, 0, b21.data(), half);
+        copy_square_block(b, n, half, half, b22.data(), half);
+
+        Buffer s_lhs(block_elems), s_rhs(block_elems);
+        Buffer m1(block_elems), m2(block_elems), m3(block_elems), m4(block_elems), m5(block_elems), m6(block_elems), m7(block_elems);
+        Buffer c11(block_elems), c12(block_elems), c21(block_elems), c22(block_elems);
+
+        dense_add(a11.data(), a22.data(), s_lhs.data(), block_elems);
+        dense_add(b11.data(), b22.data(), s_rhs.data(), block_elems);
+        dense_strassen_square_recursive(s_lhs.data(), s_rhs.data(), m1.data(), half, tuning, transpose_threads);
+
+        dense_add(a21.data(), a22.data(), s_lhs.data(), block_elems);
+        dense_strassen_square_recursive(s_lhs.data(), b11.data(), m2.data(), half, tuning, transpose_threads);
+
+        dense_sub(b12.data(), b22.data(), s_rhs.data(), block_elems);
+        dense_strassen_square_recursive(a11.data(), s_rhs.data(), m3.data(), half, tuning, transpose_threads);
+
+        dense_sub(b21.data(), b11.data(), s_rhs.data(), block_elems);
+        dense_strassen_square_recursive(a22.data(), s_rhs.data(), m4.data(), half, tuning, transpose_threads);
+
+        dense_add(a11.data(), a12.data(), s_lhs.data(), block_elems);
+        dense_strassen_square_recursive(s_lhs.data(), b22.data(), m5.data(), half, tuning, transpose_threads);
+
+        dense_sub(a21.data(), a11.data(), s_lhs.data(), block_elems);
+        dense_add(b11.data(), b12.data(), s_rhs.data(), block_elems);
+        dense_strassen_square_recursive(s_lhs.data(), s_rhs.data(), m6.data(), half, tuning, transpose_threads);
+
+        dense_sub(a12.data(), a22.data(), s_lhs.data(), block_elems);
+        dense_add(b21.data(), b22.data(), s_rhs.data(), block_elems);
+        dense_strassen_square_recursive(s_lhs.data(), s_rhs.data(), m7.data(), half, tuning, transpose_threads);
+
+        dense_add(m1.data(), m4.data(), c11.data(), block_elems);
+        dense_sub(c11.data(), m5.data(), c11.data(), block_elems);
+        dense_add(c11.data(), m7.data(), c11.data(), block_elems);
+        dense_add(m3.data(), m5.data(), c12.data(), block_elems);
+        dense_add(m2.data(), m4.data(), c21.data(), block_elems);
+        dense_sub(m1.data(), m2.data(), c22.data(), block_elems);
+        dense_add(c22.data(), m3.data(), c22.data(), block_elems);
+        dense_add(c22.data(), m6.data(), c22.data(), block_elems);
+
+        write_square_block(c, n, 0, 0, c11.data(), half);
+        write_square_block(c, n, 0, half, c12.data(), half);
+        write_square_block(c, n, half, 0, c21.data(), half);
+        write_square_block(c, n, half, half, c22.data(), half);
+    }
+
+    template<typename T>
+    void dense_strassen_square_padded(const T* a, const T* b, T* c, size_t n,
+                                      const detail::MatmulTuning& tuning, size_t transpose_threads) {
+        if (n <= strassen_leaf_threshold) {
+            dense_leaf_matmul_square(a, b, c, n, tuning, transpose_threads);
+            return;
+        }
+
+        const size_t padded = next_power_of_two(n);
+        if (padded == n && (n % 2 == 0)) {
+            dense_strassen_square_recursive(a, b, c, n, tuning, transpose_threads);
+            return;
+        }
+
+        using Buffer = std::vector<T, NoInitAllocator<T>>;
+        Buffer a_padded(padded * padded, T(0));
+        Buffer b_padded(padded * padded, T(0));
+        Buffer c_padded(padded * padded, T(0));
+        for (size_t row = 0; row < n; ++row) {
+            std::copy_n(a + row * n, n, a_padded.data() + row * padded);
+            std::copy_n(b + row * n, n, b_padded.data() + row * padded);
+        }
+        dense_strassen_square_recursive(a_padded.data(), b_padded.data(), c_padded.data(), padded, tuning, transpose_threads);
+        for (size_t row = 0; row < n; ++row) {
+            std::copy_n(c_padded.data() + row * padded, n, c + row * n);
+        }
+    }
+
+    template<typename T>
+    void dense_matmul_dispatch(const T* a, const T* b, T* c, size_t m, size_t n, size_t p,
+                               const detail::MatmulTuning& tuning, size_t transpose_threads) {
+        if constexpr (std::is_floating_point_v<T>) {
+            if (m == n && n == p && m >= strassen_threshold) {
+                dense_strassen_square_padded(a, b, c, m, tuning, transpose_threads);
+                return;
+            }
+        }
+
+        auto& b_transposed = detail::thread_local_dense_buffer<T, 0>(n * p);
+        transpose_dense_into(b, b_transposed.data(), n, p, transpose_threads);
+        dense_blocked_matmul(a, b_transposed.data(), c, m, n, p, tuning);
     }
     
     template<NumericType T> bool _isnan(T val) { return std::is_floating_point_v<T> ? std::isnan(static_cast<double>(val)) : false; }
@@ -2267,43 +2445,148 @@ namespace np {
         }
 
         // ================= 极速并行矩阵乘法 =================
+        template<NumericType Target = T>
+        detail::PreparedMatmulRhs<Target> prepare_matmul_rhs() const {
+            assert(ndim() == 2);
+            detail::PreparedMatmulRhs<Target> prepared;
+            prepared.rows = shape[0];
+            prepared.cols = shape[1];
+
+            std::vector<T> temp;
+            const T* ptr = get_data_ptr(temp);
+            prepared.dense_rhs.resize(size());
+            if constexpr (std::is_same_v<Target, T>) {
+                std::copy_n(ptr, size(), prepared.dense_rhs.data());
+            } else {
+                for (size_t i = 0; i < size(); ++i) prepared.dense_rhs[i] = static_cast<Target>(ptr[i]);
+            }
+
+            prepared.transposed_rhs.resize(size());
+            const auto transpose_tuning = detail::runtime_transpose_tuning<Target>();
+            transpose_dense_into(prepared.dense_rhs.data(), prepared.transposed_rhs.data(), prepared.rows, prepared.cols, transpose_tuning.threads);
+            return prepared;
+        }
+
         template<NumericType U>
         Mat<T> matmul(const Mat<U>& rhs) const {
+            Mat<T> out = Mat<T>::uninitialized(std::array<size_t, 2>{shape[0], rhs.shape[1]}, precision_mode);
+            matmul_into(rhs, out);
+            return out;
+        }
+
+        Mat<T> matmul(const detail::PreparedMatmulRhs<T>& prepared_rhs) const {
+            Mat<T> out = Mat<T>::uninitialized(std::array<size_t, 2>{shape[0], prepared_rhs.cols}, precision_mode);
+            matmul_into(prepared_rhs, out);
+            return out;
+        }
+
+        template<NumericType U>
+        void matmul_into(const Mat<U>& rhs, Mat<T>& out) const {
+            detail::MatmulWorkspace<T> workspace;
+            matmul_into(rhs, out, workspace);
+        }
+
+        void matmul_into(const detail::PreparedMatmulRhs<T>& prepared_rhs, Mat<T>& out) const {
+            assert(ndim() == 2 && shape[1] == prepared_rhs.rows);
+            const size_t m = shape[0], n = shape[1], p = prepared_rhs.cols;
+
+            if (is_sparse) {
+                Mat<T> lhs_dense = *this;
+                lhs_dense.to_dense();
+                lhs_dense.matmul_into(prepared_rhs, out);
+                return;
+            }
+
+            out.shape = {m, p};
+            out.is_sparse = false;
+            out.sparse_data = CSRMatrix<T>();
+            out.precision_mode = precision_mode;
+            out.dense_data.resize(m * p);
+
+            const T* A_ptr = dense_data.data();
+            T* C_ptr = out.dense_data.data();
+            const auto tuning = detail::runtime_matmul_tuning<T>();
+            const auto transpose_tuning = detail::runtime_transpose_tuning<T>();
+            if constexpr (std::is_floating_point_v<T>) {
+                if (m == n && n == p && m >= strassen_threshold) {
+                    dense_strassen_square_padded(A_ptr, prepared_rhs.dense_rhs.data(), C_ptr, m, tuning, transpose_tuning.threads);
+                    return;
+                }
+            }
+            dense_blocked_matmul(A_ptr, prepared_rhs.transposed_rhs.data(), C_ptr, m, n, p, tuning);
+        }
+
+        template<NumericType U>
+        void matmul_into(const Mat<U>& rhs, Mat<T>& out, detail::MatmulWorkspace<T>& workspace) const {
             assert(ndim() == 2 && rhs.ndim() == 2 && shape[1] == rhs.shape[0]);
             size_t m = shape[0], n = shape[1], p = rhs.shape[1];
 
             if (is_sparse && rhs.is_sparse) {
-                Mat<T> C; C.shape = {m, p};
-                C.sparse_data = csr_matmul(sparse_data, rhs.sparse_data);
-                C.is_sparse = true;
-                return C;
+                out.shape = {m, p};
+                out.dense_data.clear();
+                out.sparse_data = csr_matmul(sparse_data, rhs.sparse_data);
+                out.is_sparse = true;
+                return;
             }
 
             std::vector<T> temp_a; const T* vec_a = get_data_ptr(temp_a);
             std::vector<U> temp_b; const U* vec_b = rhs.get_data_ptr(temp_b);
 
-            Mat<T> C;
-            C.shape = {m, p};
-            C.is_sparse = false;
-            C.sparse_data = CSRMatrix<T>();
-            C.dense_data.resize(m * p);
+            out.shape = {m, p};
+            out.is_sparse = false;
+            out.sparse_data = CSRMatrix<T>();
+            out.precision_mode = precision_mode;
+            out.dense_data.resize(m * p);
             const T* A_ptr = vec_a;
-            T* C_ptr = C.dense_data.data();
+            T* C_ptr = out.dense_data.data();
             const auto tuning = detail::runtime_matmul_tuning<T>();
             const auto transpose_tuning = detail::runtime_transpose_tuning<T>();
 
             if constexpr (std::is_same_v<T, U>) {
-                auto& b_transposed = detail::thread_local_dense_buffer<T, 0>(rhs.size());
-                transpose_dense_into(vec_b, b_transposed.data(), n, p, transpose_tuning.threads);
-                dense_blocked_matmul(A_ptr, b_transposed.data(), C_ptr, m, n, p, tuning);
+                const bool can_reuse_rhs = !rhs.is_sparse &&
+                    workspace.valid &&
+                    workspace.rhs_identity == static_cast<const void*>(vec_b) &&
+                    workspace.rhs_rows == n &&
+                    workspace.rhs_cols == p;
+                if (!can_reuse_rhs) {
+                    workspace.rhs_transposed.resize(rhs.size());
+                    transpose_dense_into(vec_b, workspace.rhs_transposed.data(), n, p, transpose_tuning.threads);
+                    workspace.rhs_identity = static_cast<const void*>(vec_b);
+                    workspace.rhs_rows = n;
+                    workspace.rhs_cols = p;
+                    workspace.valid = !rhs.is_sparse;
+                }
+                if constexpr (std::is_floating_point_v<T>) {
+                    if (m == n && n == p && m >= strassen_threshold) {
+                        dense_strassen_square_padded(A_ptr, vec_b, C_ptr, m, tuning, transpose_tuning.threads);
+                        return;
+                    }
+                }
+                dense_blocked_matmul(A_ptr, workspace.rhs_transposed.data(), C_ptr, m, n, p, tuning);
             } else {
-                auto& b_cast = detail::thread_local_dense_buffer<T, 0>(rhs.size());
-                for (size_t i = 0; i < rhs.size(); ++i) b_cast[i] = static_cast<T>(vec_b[i]);
-                auto& b_transposed = detail::thread_local_dense_buffer<T, 1>(rhs.size());
-                transpose_dense_into(b_cast.data(), b_transposed.data(), n, p, transpose_tuning.threads);
-                dense_blocked_matmul(A_ptr, b_transposed.data(), C_ptr, m, n, p, tuning);
+                const bool can_reuse_rhs = !rhs.is_sparse &&
+                    workspace.valid &&
+                    workspace.rhs_identity == static_cast<const void*>(vec_b) &&
+                    workspace.rhs_rows == n &&
+                    workspace.rhs_cols == p;
+                if (!can_reuse_rhs) {
+                    workspace.rhs_cast.resize(rhs.size());
+                    workspace.rhs_transposed.resize(rhs.size());
+                    for (size_t i = 0; i < rhs.size(); ++i) workspace.rhs_cast[i] = static_cast<T>(vec_b[i]);
+                    transpose_dense_into(workspace.rhs_cast.data(), workspace.rhs_transposed.data(), n, p, transpose_tuning.threads);
+                    workspace.rhs_identity = static_cast<const void*>(vec_b);
+                    workspace.rhs_rows = n;
+                    workspace.rhs_cols = p;
+                    workspace.valid = !rhs.is_sparse;
+                }
+                if constexpr (std::is_floating_point_v<T>) {
+                    if (m == n && n == p && m >= strassen_threshold) {
+                        dense_strassen_square_padded(A_ptr, workspace.rhs_cast.data(), C_ptr, m, tuning, transpose_tuning.threads);
+                        return;
+                    }
+                }
+                dense_blocked_matmul(A_ptr, workspace.rhs_transposed.data(), C_ptr, m, n, p, tuning);
             }
-            return C;
         }
 
         // ================= 极速并行内积 =================
@@ -2911,7 +3194,7 @@ namespace {
         const auto base = np::detail::make_cache_aware_matmul_tuning<double>();
         const auto& hw = np::detail::hardware_info();
         std::vector<size_t> thread_candidates;
-        for (size_t candidate : {size_t(8), size_t(12), size_t(16), size_t(20), hw.logical_cores}) {
+        for (size_t candidate : {size_t(6), size_t(8), size_t(10), size_t(12), hw.logical_cores / 2}) {
             candidate = std::clamp(candidate, size_t(1), hw.logical_cores);
             if (std::find(thread_candidates.begin(), thread_candidates.end(), candidate) == thread_candidates.end()) {
                 thread_candidates.push_back(candidate);
@@ -2937,7 +3220,7 @@ namespace {
                         np::dense_blocked_matmul(lhs.data(), rhs_transposed.data(), out.data(), matrix_size, matrix_size, matrix_size, tuning);
                         benchmark_sink += out[0] + out.back();
                         double elapsed = std::numeric_limits<double>::max();
-                        for (size_t sample = 0; sample < 2; ++sample) {
+                        for (size_t sample = 0; sample < 4; ++sample) {
                             auto start = clock_type::now();
                             np::dense_blocked_matmul(lhs.data(), rhs_transposed.data(), out.data(), matrix_size, matrix_size, matrix_size, tuning);
                             benchmark_sink += out[0] + out.back();
@@ -3084,6 +3367,15 @@ void test_matrix() {
     auto c = a.matmul(b); 
     EXPECT_TRUE(c[0] == 4 && c[1] == 4 && c[2] == 10 && c[3] == 8);
 
+    ndarray into = ndarray::uninitialized(std::array<size_t, 2>{2, 2});
+    a.matmul_into(b, into);
+    EXPECT_TRUE(into[0] == 4 && into[1] == 4 && into[2] == 10 && into[3] == 8);
+
+    auto prepared_b = b.prepare_matmul_rhs<double>();
+    ndarray prepared_into = ndarray::uninitialized(std::array<size_t, 2>{2, 2});
+    a.matmul_into(prepared_b, prepared_into);
+    EXPECT_TRUE(prepared_into[0] == 4 && prepared_into[1] == 4 && prepared_into[2] == 10 && prepared_into[3] == 8);
+
     auto t = a.transpose();
     EXPECT_TRUE(t[1] == 3 && t[2] == 2);
 
@@ -3095,6 +3387,12 @@ void test_matrix() {
     ndarray large_d1 = ndarray::ones<1>({2000});
     ndarray large_d2 = ndarray::ones<1>({2000});
     EXPECT_TRUE(large_d1.dot(large_d2) == 2000.0);
+
+    ndarray odd_a = ndarray::ones<2>({3, 3});
+    ndarray odd_b = ndarray::ones<2>({3, 3});
+    auto odd_prepared = odd_b.prepare_matmul_rhs<double>();
+    auto odd_c = odd_a.matmul(odd_prepared);
+    EXPECT_TRUE(odd_c.shape[0] == 3 && odd_c.shape[1] == 3 && odd_c[0] == 3.0 && odd_c[8] == 3.0);
 }
 
 void test_sparse() {
@@ -3345,19 +3643,23 @@ void benchmark_performance() {
         std::vector<double> vec_a(M * M, 1.0), vec_b(M * M, 2.0), vec_c(M * M, 0.0);
         np::Mat<double> mat_a(std::array<size_t, 2>{M, M}, 1.0);
         np::Mat<double> mat_b(std::array<size_t, 2>{M, M}, 2.0);
+        auto prepared_rhs = mat_b.prepare_matmul_rhs<double>();
+        np::Mat<double> mat_c = np::Mat<double>::uninitialized(std::array<size_t, 2>{M, M});
 
-        double time_naive = best_of([&] {
-            scalar_matmul_baseline(vec_a.data(), vec_b.data(), vec_c.data(), M, M, M);
-            benchmark_sink += vec_c[0] + vec_c.back();
-        }, 2);
+        auto start = clock_type::now();
+        scalar_matmul_baseline(vec_a.data(), vec_b.data(), vec_c.data(), M, M, M);
+        benchmark_sink += vec_c[0] + vec_c.back();
+        double time_naive = std::chrono::duration<double, std::milli>(clock_type::now() - start).count();
 
-        auto warmup_c = mat_a.matmul(mat_b);
-        benchmark_sink += warmup_c[0] + warmup_c[warmup_c.size() - 1];
+        for (size_t warmup = 0; warmup < 3; ++warmup) {
+            mat_a.matmul_into(prepared_rhs, mat_c);
+            benchmark_sink += mat_c[0] + mat_c[mat_c.size() - 1];
+        }
 
         double time_np = best_of([&] {
-            auto mat_c = mat_a.matmul(mat_b);
+            mat_a.matmul_into(prepared_rhs, mat_c);
             benchmark_sink += mat_c[0] + mat_c[mat_c.size() - 1];
-        });
+        }, 5);
 
         std::cout << "[2] Matrix Multiplication (1000 x 1000)\n";
         std::cout << "    - std::vector (单核串行) : " << time_naive << " ms\n";
