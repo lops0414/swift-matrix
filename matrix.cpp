@@ -26,6 +26,15 @@
 #include <mutex>
 #include <atomic>
 
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#elif defined(__APPLE__)
+#include <sys/sysctl.h>
+#endif
+
 namespace np {
 
     namespace config {
@@ -155,10 +164,14 @@ namespace np {
             }
         }
 
-        inline size_t read_cache_bytes(const char* path, size_t fallback_bytes) {
+        inline bool read_first_token(const std::string& path, std::string& token) {
             std::ifstream file(path);
+            return static_cast<bool>(file >> token);
+        }
+
+        inline size_t read_cache_bytes_from_file(const std::string& path, size_t fallback_bytes) {
             std::string raw_value;
-            if (!(file >> raw_value)) return fallback_bytes;
+            if (!read_first_token(path, raw_value)) return fallback_bytes;
             const size_t parsed = parse_cache_size_bytes(raw_value);
             return parsed == 0 ? fallback_bytes : parsed;
         }
@@ -170,12 +183,84 @@ namespace np {
             size_t l3_bytes = 24 * 1024 * 1024;
         };
 
+        inline void detect_linux_hardware_info(HardwareInfo& detected) {
+            constexpr size_t max_cache_indices = 8;
+            for (size_t cache_index = 0; cache_index < max_cache_indices; ++cache_index) {
+                const std::string prefix = "/sys/devices/system/cpu/cpu0/cache/index" + std::to_string(cache_index) + "/";
+                std::string level_token;
+                std::string type_token;
+                if (!read_first_token(prefix + "level", level_token) || !read_first_token(prefix + "type", type_token)) continue;
+                const size_t cache_size = read_cache_bytes_from_file(prefix + "size", 0);
+                if (cache_size == 0) continue;
+
+                const size_t level = static_cast<size_t>(std::stoul(level_token));
+                const bool data_like = type_token == "Data" || type_token == "Unified";
+                if (!data_like) continue;
+
+                if (level == 1) detected.l1d_bytes = std::max(detected.l1d_bytes, cache_size);
+                if (level == 2) detected.l2_bytes = std::max(detected.l2_bytes, cache_size);
+                if (level == 3) detected.l3_bytes = std::max(detected.l3_bytes, cache_size);
+            }
+        }
+
+#if defined(__APPLE__)
+        inline size_t read_sysctl_size(const char* name, size_t fallback_value) {
+            std::uint64_t value = 0;
+            size_t size = sizeof(value);
+            if (sysctlbyname(name, &value, &size, nullptr, 0) != 0 || value == 0) return fallback_value;
+            return static_cast<size_t>(value);
+        }
+
+        inline void detect_macos_hardware_info(HardwareInfo& detected) {
+            detected.logical_cores = read_sysctl_size("hw.logicalcpu", detected.logical_cores);
+            detected.l1d_bytes = read_sysctl_size("hw.l1dcachesize", detected.l1d_bytes);
+            detected.l2_bytes = read_sysctl_size("hw.l2cachesize", detected.l2_bytes);
+            detected.l3_bytes = read_sysctl_size("hw.l3cachesize", detected.l3_bytes);
+        }
+#endif
+
+#if defined(_WIN32)
+        inline void detect_windows_hardware_info(HardwareInfo& detected) {
+            const DWORD logical_processors = GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
+            if (logical_processors != 0) detected.logical_cores = logical_processors;
+
+            DWORD buffer_size = 0;
+            GetLogicalProcessorInformationEx(RelationCache, nullptr, &buffer_size);
+            if (buffer_size == 0 || GetLastError() != ERROR_INSUFFICIENT_BUFFER) return;
+
+            std::vector<unsigned char> buffer(buffer_size);
+            auto* info = reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(buffer.data());
+            if (!GetLogicalProcessorInformationEx(RelationCache, info, &buffer_size)) return;
+
+            DWORD offset = 0;
+            while (offset < buffer_size) {
+                auto* entry = reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(buffer.data() + offset);
+                if (entry->Relationship == RelationCache) {
+                    const CACHE_RELATIONSHIP& cache = entry->Cache;
+                    if (cache.Type == CacheData || cache.Type == CacheUnified) {
+                        const size_t cache_size = static_cast<size_t>(cache.CacheSize);
+                        if (cache.Level == 1) detected.l1d_bytes = std::max(detected.l1d_bytes, cache_size);
+                        if (cache.Level == 2) detected.l2_bytes = std::max(detected.l2_bytes, cache_size);
+                        if (cache.Level == 3) detected.l3_bytes = std::max(detected.l3_bytes, cache_size);
+                    }
+                }
+                offset += entry->Size;
+            }
+        }
+#endif
+
         inline const HardwareInfo& hardware_info() {
             static const HardwareInfo info = [] {
                 HardwareInfo detected;
-                detected.l1d_bytes = read_cache_bytes("/sys/devices/system/cpu/cpu0/cache/index0/size", detected.l1d_bytes);
-                detected.l2_bytes = read_cache_bytes("/sys/devices/system/cpu/cpu0/cache/index2/size", detected.l2_bytes);
-                detected.l3_bytes = read_cache_bytes("/sys/devices/system/cpu/cpu0/cache/index3/size", detected.l3_bytes);
+
+#if defined(_WIN32)
+                detect_windows_hardware_info(detected);
+#elif defined(__APPLE__)
+                detect_macos_hardware_info(detected);
+#elif defined(__linux__)
+                detect_linux_hardware_info(detected);
+#endif
+
                 return detected;
             }();
             return info;
