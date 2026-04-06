@@ -18,207 +18,357 @@
 #include <functional>
 #include <utility>
 #include <unordered_map>
+#include <optional>
+#include <variant>
+#include <numbers>
 
 namespace np {
 
-    // ==================== 1. 编译期核心配置 ====================
-    constexpr bool ENABLE_PAR_EXECUTION = true; 
-    constexpr size_t PAR_THRESHOLD = 10000; // 降低多线程调度开销的阈值
-    constexpr size_t MATMUL_PAR_THRESHOLD = 128;
-    constexpr size_t MATMUL_BLOCK_M = 48;
-    constexpr size_t MATMUL_BLOCK_N = 96;
-    constexpr size_t MATMUL_BLOCK_K = 192;
-    constexpr size_t BANDWIDTH_THREADS = 6;
-    constexpr size_t REDUCTION_THREADS = 10;
-    
-    static constexpr double SPARSE_THRESHOLD = 1e-9;
-    static constexpr double OVERFLOW_THRESHOLD = 1e15;
-    static constexpr double PI = 3.141592653589793238462643383279502884;
-
-    enum class PrecisionMode { FLOAT, DOUBLE, LONG_DOUBLE };
-
-    struct Complex {
-        double real_part = 0.0;
-        double imag_part = 0.0;
-
-        constexpr Complex() = default;
-        constexpr Complex(double real_value, double imag_value = 0.0)
-            : real_part(real_value), imag_part(imag_value) {}
-
-        template<typename U>
-        requires std::is_arithmetic_v<U>
-        constexpr Complex(U real_value) : real_part(static_cast<double>(real_value)), imag_part(0.0) {}
-
-        constexpr double real() const { return real_part; }
-        constexpr double imag() const { return imag_part; }
-
-        constexpr Complex& operator+=(const Complex& rhs) {
-            real_part += rhs.real_part;
-            imag_part += rhs.imag_part;
-            return *this;
-        }
-
-        constexpr Complex& operator-=(const Complex& rhs) {
-            real_part -= rhs.real_part;
-            imag_part -= rhs.imag_part;
-            return *this;
-        }
-
-        constexpr Complex& operator*=(const Complex& rhs) {
-            const double new_real = real_part * rhs.real_part - imag_part * rhs.imag_part;
-            const double new_imag = real_part * rhs.imag_part + imag_part * rhs.real_part;
-            real_part = new_real;
-            imag_part = new_imag;
-            return *this;
-        }
-
-        constexpr Complex& operator/=(const Complex& rhs) {
-            const double denom = rhs.real_part * rhs.real_part + rhs.imag_part * rhs.imag_part;
-            const double new_real = (real_part * rhs.real_part + imag_part * rhs.imag_part) / denom;
-            const double new_imag = (imag_part * rhs.real_part - real_part * rhs.imag_part) / denom;
-            real_part = new_real;
-            imag_part = new_imag;
-            return *this;
-        }
-
-        constexpr Complex operator+() const { return *this; }
-        constexpr Complex operator-() const { return Complex(-real_part, -imag_part); }
-    };
-
-    constexpr Complex operator+(Complex lhs, const Complex& rhs) { return lhs += rhs; }
-    constexpr Complex operator-(Complex lhs, const Complex& rhs) { return lhs -= rhs; }
-    constexpr Complex operator*(Complex lhs, const Complex& rhs) { return lhs *= rhs; }
-    constexpr Complex operator/(Complex lhs, const Complex& rhs) { return lhs /= rhs; }
-    constexpr bool operator==(const Complex& lhs, const Complex& rhs) {
-        return lhs.real_part == rhs.real_part && lhs.imag_part == rhs.imag_part;
-    }
-    constexpr bool operator!=(const Complex& lhs, const Complex& rhs) { return !(lhs == rhs); }
-
-    inline double abs_value(const Complex& value) {
-        return std::hypot(value.real_part, value.imag_part);
+    namespace config {
+        inline constexpr bool enable_par_execution = true;
+        inline constexpr size_t par_threshold = 10000;
+        inline constexpr size_t matmul_par_threshold = 128;
+        inline constexpr size_t matmul_block_m = 48;
+        inline constexpr size_t matmul_block_n = 96;
+        inline constexpr size_t matmul_block_k = 192;
+        inline constexpr size_t bandwidth_threads = 6;
+        inline constexpr size_t reduction_threads = 10;
+        inline constexpr double sparse_threshold = 1e-9;
+        inline constexpr double overflow_threshold = 1e15;
     }
 
-    template<typename T>
-    inline double abs_value(T value) {
-        return std::abs(static_cast<double>(value));
-    }
+    namespace types {
+        enum class PrecisionMode { FLOAT, DOUBLE, LONG_DOUBLE };
 
-    inline Complex conj_value(const Complex& value) {
-        return Complex(value.real_part, -value.imag_part);
-    }
+        struct Complex {
+            double real_part = 0.0;
+            double imag_part = 0.0;
 
-    template<typename T>
-    inline T conj_value(T value) {
-        return value;
-    }
+            constexpr Complex() = default;
+            constexpr Complex(double real_value, double imag_value = 0.0)
+                : real_part(real_value), imag_part(imag_value) {}
 
-    inline double real_component(const Complex& value) {
-        return value.real_part;
-    }
+            template<typename U>
+            requires std::is_arithmetic_v<U>
+            constexpr Complex(U real_value) : real_part(static_cast<double>(real_value)), imag_part(0.0) {}
 
-    template<typename T>
-    inline double real_component(T value) {
-        return static_cast<double>(value);
-    }
+            constexpr double real() const { return real_part; }
+            constexpr double imag() const { return imag_part; }
 
-    inline Complex exp_value(const Complex& value) {
-        const double scale = std::exp(value.real_part);
-        return Complex(scale * std::cos(value.imag_part), scale * std::sin(value.imag_part));
-    }
-
-    template<typename T>
-    inline T exp_value(T value) {
-        return static_cast<T>(std::exp(static_cast<double>(value)));
-    }
-
-    inline Complex log_value(const Complex& value) {
-        return Complex(std::log(abs_value(value)), std::atan2(value.imag_part, value.real_part));
-    }
-
-    template<typename T>
-    inline T log_value(T value) {
-        return static_cast<T>(std::log(static_cast<double>(value)));
-    }
-
-    inline Complex sqrt_value(const Complex& value) {
-        const double magnitude = abs_value(value);
-        const double angle = std::atan2(value.imag_part, value.real_part) * 0.5;
-        return Complex(std::sqrt(magnitude) * std::cos(angle), std::sqrt(magnitude) * std::sin(angle));
-    }
-
-    template<typename T>
-    inline T sqrt_value(T value) {
-        return static_cast<T>(std::sqrt(static_cast<double>(value)));
-    }
-
-    inline Complex sin_value(const Complex& value) {
-        return Complex(std::sin(value.real_part) * std::cosh(value.imag_part),
-                       std::cos(value.real_part) * std::sinh(value.imag_part));
-    }
-
-    template<typename T>
-    inline T sin_value(T value) {
-        return static_cast<T>(std::sin(static_cast<double>(value)));
-    }
-
-    inline Complex cos_value(const Complex& value) {
-        return Complex(std::cos(value.real_part) * std::cosh(value.imag_part),
-                       -std::sin(value.real_part) * std::sinh(value.imag_part));
-    }
-
-    template<typename T>
-    inline T cos_value(T value) {
-        return static_cast<T>(std::cos(static_cast<double>(value)));
-    }
-
-    inline Complex tan_value(const Complex& value) {
-        return sin_value(value) / cos_value(value);
-    }
-
-    template<typename T>
-    inline T tan_value(T value) {
-        return static_cast<T>(std::tan(static_cast<double>(value)));
-    }
-
-    inline Complex pow_value(const Complex& value, const Complex& exponent) {
-        return exp_value(exponent * log_value(value));
-    }
-
-    template<typename T>
-    inline T pow_value(T value, T exponent) {
-        return static_cast<T>(std::pow(static_cast<double>(value), static_cast<double>(exponent)));
-    }
-
-    template<typename T>
-    struct NoInitAllocator {
-        using value_type = T;
-
-        NoInitAllocator() noexcept = default;
-        template<typename U>
-        NoInitAllocator(const NoInitAllocator<U>&) noexcept {}
-
-        [[nodiscard]] T* allocate(std::size_t n) {
-            return std::allocator<T>{}.allocate(n);
-        }
-
-        void deallocate(T* ptr, std::size_t n) noexcept {
-            std::allocator<T>{}.deallocate(ptr, n);
-        }
-
-        template<typename U, typename... Args>
-        void construct(U* ptr, Args&&... args) {
-            if constexpr (sizeof...(Args) == 0) {
-                ::new (static_cast<void*>(ptr)) U;
-            } else {
-                ::new (static_cast<void*>(ptr)) U(std::forward<Args>(args)...);
+            constexpr Complex& operator+=(const Complex& rhs) {
+                real_part += rhs.real_part;
+                imag_part += rhs.imag_part;
+                return *this;
             }
+
+            constexpr Complex& operator-=(const Complex& rhs) {
+                real_part -= rhs.real_part;
+                imag_part -= rhs.imag_part;
+                return *this;
+            }
+
+            constexpr Complex& operator*=(const Complex& rhs) {
+                const double new_real = real_part * rhs.real_part - imag_part * rhs.imag_part;
+                const double new_imag = real_part * rhs.imag_part + imag_part * rhs.real_part;
+                real_part = new_real;
+                imag_part = new_imag;
+                return *this;
+            }
+
+            constexpr Complex& operator/=(const Complex& rhs) {
+                const double denom = rhs.real_part * rhs.real_part + rhs.imag_part * rhs.imag_part;
+                const double new_real = (real_part * rhs.real_part + imag_part * rhs.imag_part) / denom;
+                const double new_imag = (imag_part * rhs.real_part - real_part * rhs.imag_part) / denom;
+                real_part = new_real;
+                imag_part = new_imag;
+                return *this;
+            }
+
+            constexpr Complex operator+() const { return *this; }
+            constexpr Complex operator-() const { return Complex(-real_part, -imag_part); }
+        };
+
+        constexpr Complex operator+(Complex lhs, const Complex& rhs) { return lhs += rhs; }
+        constexpr Complex operator-(Complex lhs, const Complex& rhs) { return lhs -= rhs; }
+        constexpr Complex operator*(Complex lhs, const Complex& rhs) { return lhs *= rhs; }
+        constexpr Complex operator/(Complex lhs, const Complex& rhs) { return lhs /= rhs; }
+        constexpr bool operator==(const Complex& lhs, const Complex& rhs) {
+            return lhs.real_part == rhs.real_part && lhs.imag_part == rhs.imag_part;
+        }
+        constexpr bool operator!=(const Complex& lhs, const Complex& rhs) { return !(lhs == rhs); }
+    }
+
+    using types::Complex;
+    using types::PrecisionMode;
+    using config::bandwidth_threads;
+    using config::enable_par_execution;
+    using config::matmul_block_k;
+    using config::matmul_block_m;
+    using config::matmul_block_n;
+    using config::matmul_par_threshold;
+    using config::overflow_threshold;
+    using config::par_threshold;
+    using config::reduction_threads;
+    using config::sparse_threshold;
+
+    namespace indexing {
+        struct new_axis_t {};
+        struct ellipsis_t {};
+
+        inline constexpr new_axis_t new_axis{};
+        inline constexpr new_axis_t none{};
+        inline constexpr ellipsis_t ellipsis{};
+    }
+
+    using indexing::ellipsis;
+    using indexing::new_axis;
+    using indexing::none;
+
+    namespace detail {
+        inline double abs_value(const Complex& value) {
+            return std::hypot(value.real_part, value.imag_part);
         }
 
-        template<typename U>
-        void destroy(U* ptr) {
-            ptr->~U();
+        template<typename T>
+        inline double abs_value(T value) {
+            return std::abs(static_cast<double>(value));
         }
-    };
+
+        inline Complex conj_value(const Complex& value) {
+            return Complex(value.real_part, -value.imag_part);
+        }
+
+        template<typename T>
+        inline T conj_value(T value) {
+            return value;
+        }
+
+        inline double real_component(const Complex& value) {
+            return value.real_part;
+        }
+
+        template<typename T>
+        inline double real_component(T value) {
+            return static_cast<double>(value);
+        }
+
+        inline Complex exp_value(const Complex& value) {
+            const double scale = std::exp(value.real_part);
+            return Complex(scale * std::cos(value.imag_part), scale * std::sin(value.imag_part));
+        }
+
+        template<typename T>
+        inline T exp_value(T value) {
+            return static_cast<T>(std::exp(static_cast<double>(value)));
+        }
+
+        inline Complex log_value(const Complex& value) {
+            return Complex(std::log(abs_value(value)), std::atan2(value.imag_part, value.real_part));
+        }
+
+        template<typename T>
+        inline T log_value(T value) {
+            return static_cast<T>(std::log(static_cast<double>(value)));
+        }
+
+        inline Complex sqrt_value(const Complex& value) {
+            const double magnitude = abs_value(value);
+            const double angle = std::atan2(value.imag_part, value.real_part) * 0.5;
+            return Complex(std::sqrt(magnitude) * std::cos(angle), std::sqrt(magnitude) * std::sin(angle));
+        }
+
+        template<typename T>
+        inline T sqrt_value(T value) {
+            return static_cast<T>(std::sqrt(static_cast<double>(value)));
+        }
+
+        inline Complex sin_value(const Complex& value) {
+            return Complex(std::sin(value.real_part) * std::cosh(value.imag_part),
+                           std::cos(value.real_part) * std::sinh(value.imag_part));
+        }
+
+        template<typename T>
+        inline T sin_value(T value) {
+            return static_cast<T>(std::sin(static_cast<double>(value)));
+        }
+
+        inline Complex cos_value(const Complex& value) {
+            return Complex(std::cos(value.real_part) * std::cosh(value.imag_part),
+                           -std::sin(value.real_part) * std::sinh(value.imag_part));
+        }
+
+        template<typename T>
+        inline T cos_value(T value) {
+            return static_cast<T>(std::cos(static_cast<double>(value)));
+        }
+
+        inline Complex tan_value(const Complex& value) {
+            return sin_value(value) / cos_value(value);
+        }
+
+        template<typename T>
+        inline T tan_value(T value) {
+            return static_cast<T>(std::tan(static_cast<double>(value)));
+        }
+
+        inline Complex pow_value(const Complex& value, const Complex& exponent) {
+            return exp_value(exponent * log_value(value));
+        }
+
+        template<typename T>
+        inline T pow_value(T value, T exponent) {
+            return static_cast<T>(std::pow(static_cast<double>(value), static_cast<double>(exponent)));
+        }
+
+        template<typename T>
+        struct NoInitAllocator {
+            using value_type = T;
+
+            NoInitAllocator() noexcept = default;
+            template<typename U>
+            NoInitAllocator(const NoInitAllocator<U>&) noexcept {}
+
+            [[nodiscard]] T* allocate(std::size_t n) {
+                return std::allocator<T>{}.allocate(n);
+            }
+
+            void deallocate(T* ptr, std::size_t n) noexcept {
+                std::allocator<T>{}.deallocate(ptr, n);
+            }
+
+            template<typename U, typename... Args>
+            void construct(U* ptr, Args&&... args) {
+                if constexpr (sizeof...(Args) == 0) {
+                    ::new (static_cast<void*>(ptr)) U;
+                } else {
+                    ::new (static_cast<void*>(ptr)) U(std::forward<Args>(args)...);
+                }
+            }
+
+            template<typename U>
+            void destroy(U* ptr) {
+                ptr->~U();
+            }
+        };
+
+        struct Slice {
+            std::optional<long long> start;
+            std::optional<long long> stop;
+            long long step = 1;
+
+            static Slice all() { return Slice{}; }
+            static Slice from(long long start_value, std::optional<long long> stop_value = std::nullopt, long long step_value = 1) {
+                Slice slice;
+                slice.start = start_value;
+                slice.stop = stop_value;
+                slice.step = step_value;
+                return slice;
+            }
+        };
+
+        struct IndexSpec {
+            using storage_type = std::variant<Slice, long long, indexing::new_axis_t, indexing::ellipsis_t>;
+            storage_type value;
+
+            IndexSpec(Slice slice) : value(slice) {}
+            IndexSpec(long long index) : value(index) {}
+            IndexSpec(int index) : value(static_cast<long long>(index)) {}
+            IndexSpec(indexing::new_axis_t axis) : value(axis) {}
+            IndexSpec(indexing::ellipsis_t dots) : value(dots) {}
+        };
+
+        inline std::vector<size_t> compute_strides(const std::vector<size_t>& shape) {
+            std::vector<size_t> strides(shape.size(), 1);
+            size_t stride = 1;
+            for (size_t i = shape.size(); i-- > 0;) {
+                strides[i] = stride;
+                stride *= shape[i];
+            }
+            return strides;
+        }
+
+        inline std::vector<size_t> broadcast_shape(const std::vector<size_t>& lhs, const std::vector<size_t>& rhs) {
+            const size_t dims = std::max(lhs.size(), rhs.size());
+            std::vector<size_t> out(dims, 1);
+            for (size_t offset = 0; offset < dims; ++offset) {
+                const size_t lhs_dim = offset < dims - lhs.size() ? 1 : lhs[offset - (dims - lhs.size())];
+                const size_t rhs_dim = offset < dims - rhs.size() ? 1 : rhs[offset - (dims - rhs.size())];
+                assert(lhs_dim == rhs_dim || lhs_dim == 1 || rhs_dim == 1);
+                out[offset] = std::max(lhs_dim, rhs_dim);
+            }
+            return out;
+        }
+
+        inline size_t broadcast_offset(size_t flat_index,
+                                       const std::vector<size_t>& out_shape,
+                                       const std::vector<size_t>& out_strides,
+                                       const std::vector<size_t>& operand_shape,
+                                       const std::vector<size_t>& operand_strides) {
+            if (operand_shape == out_shape) return flat_index;
+            const size_t dims = out_shape.size();
+            const size_t operand_dims = operand_shape.size();
+            size_t offset = 0;
+            for (size_t dim = 0; dim < dims; ++dim) {
+                const size_t coord = (flat_index / out_strides[dim]) % out_shape[dim];
+                if (dim < dims - operand_dims) continue;
+                const size_t operand_dim = dim - (dims - operand_dims);
+                if (operand_shape[operand_dim] != 1) offset += coord * operand_strides[operand_dim];
+            }
+            return offset;
+        }
+
+        inline std::vector<size_t> unravel_index(size_t flat_index, const std::vector<size_t>& shape) {
+            const auto strides = compute_strides(shape);
+            std::vector<size_t> coords(shape.size(), 0);
+            for (size_t dim = 0; dim < shape.size(); ++dim) coords[dim] = (flat_index / strides[dim]) % shape[dim];
+            return coords;
+        }
+
+        inline size_t ravel_index(const std::vector<size_t>& coords, const std::vector<size_t>& shape) {
+            const auto strides = compute_strides(shape);
+            size_t flat = 0;
+            for (size_t dim = 0; dim < shape.size(); ++dim) flat += coords[dim] * strides[dim];
+            return flat;
+        }
+
+        inline size_t index_result_dims(const std::vector<IndexSpec>& specs, size_t source_dims) {
+            size_t explicit_consumed = 0;
+            size_t new_axes = 0;
+            bool has_ellipsis = false;
+            for (const auto& spec : specs) {
+                if (std::holds_alternative<Slice>(spec.value) || std::holds_alternative<long long>(spec.value)) {
+                    ++explicit_consumed;
+                } else if (std::holds_alternative<indexing::new_axis_t>(spec.value)) {
+                    ++new_axes;
+                } else {
+                    has_ellipsis = true;
+                }
+            }
+            const size_t ellipsis_dims = has_ellipsis && source_dims >= explicit_consumed ? source_dims - explicit_consumed : 0;
+            size_t result_dims = new_axes + ellipsis_dims;
+            for (const auto& spec : specs) {
+                if (std::holds_alternative<Slice>(spec.value)) ++result_dims;
+            }
+            return result_dims;
+        }
+    }
+
+    using detail::IndexSpec;
+    using detail::NoInitAllocator;
+    using detail::Slice;
+    using detail::abs_value;
+    using detail::conj_value;
+    using detail::cos_value;
+    using detail::exp_value;
+    using detail::log_value;
+    using detail::pow_value;
+    using detail::real_component;
+    using detail::sin_value;
+    using detail::sqrt_value;
+    using detail::tan_value;
+
+    template<typename T>
+    concept NumericType = std::is_arithmetic_v<T> || std::is_same_v<T, Complex>;
 
     template<typename T, typename U>
     constexpr bool operator==(const NoInitAllocator<T>&, const NoInitAllocator<U>&) noexcept { return true; }
@@ -233,7 +383,7 @@ namespace np {
 
     template<typename Fn>
     void parallel_for_chunks(size_t total, size_t min_chunk, Fn&& fn, size_t max_threads = worker_count()) {
-        if constexpr (!ENABLE_PAR_EXECUTION) {
+        if constexpr (!enable_par_execution) {
             fn(0, total);
             return;
         }
@@ -263,7 +413,7 @@ namespace np {
 
     template<typename T, typename Fn>
     T parallel_reduce_chunks(size_t total, size_t min_chunk, T init, Fn&& fn, size_t max_threads = worker_count()) {
-        if constexpr (!ENABLE_PAR_EXECUTION) {
+        if constexpr (!enable_par_execution) {
             return fn(0, total);
         }
         if (total <= min_chunk) {
@@ -331,47 +481,47 @@ namespace np {
                 out[i + 7] = lhs[i + 7] + rhs[i + 7];
             }
             for (; i < end; ++i) out[i] = lhs[i] + rhs[i];
-        }, BANDWIDTH_THREADS);
+        }, bandwidth_threads);
     }
 
     template<typename T>
     void dense_sub(const T* lhs, const T* rhs, T* out, size_t n) {
         parallel_for_chunks(n, 1 << 18, [&](size_t begin, size_t end) {
             for (size_t i = begin; i < end; ++i) out[i] = lhs[i] - rhs[i];
-        }, BANDWIDTH_THREADS);
+        }, bandwidth_threads);
     }
 
     template<typename T>
     void dense_mul(const T* lhs, const T* rhs, T* out, size_t n) {
         parallel_for_chunks(n, 1 << 18, [&](size_t begin, size_t end) {
             for (size_t i = begin; i < end; ++i) out[i] = lhs[i] * rhs[i];
-        }, BANDWIDTH_THREADS);
+        }, bandwidth_threads);
     }
 
     template<typename T>
     void dense_div(const T* lhs, const T* rhs, T* out, size_t n) {
         parallel_for_chunks(n, 1 << 18, [&](size_t begin, size_t end) {
             for (size_t i = begin; i < end; ++i) out[i] = lhs[i] / rhs[i];
-        }, BANDWIDTH_THREADS);
+        }, bandwidth_threads);
     }
 
     template<typename T, typename Op>
     void dense_scalar_apply(const T* src, T* out, size_t n, Op&& op) {
         parallel_for_chunks(n, 1 << 18, [&](size_t begin, size_t end) {
             for (size_t i = begin; i < end; ++i) out[i] = op(src[i]);
-        }, BANDWIDTH_THREADS);
+        }, bandwidth_threads);
     }
 
     template<typename T>
     void dense_blocked_matmul(const T* a, const T* b_t, T* c, size_t m, size_t n, size_t p) {
         std::fill(c, c + m * p, T(0));
-        parallel_for_chunks(m, MATMUL_PAR_THRESHOLD, [&](size_t row_begin, size_t row_end) {
-            for (size_t i0 = row_begin; i0 < row_end; i0 += MATMUL_BLOCK_M) {
-                const size_t i_max = std::min(i0 + MATMUL_BLOCK_M, row_end);
-                for (size_t j0 = 0; j0 < p; j0 += MATMUL_BLOCK_N) {
-                    const size_t j_max = std::min(j0 + MATMUL_BLOCK_N, p);
-                    for (size_t k0 = 0; k0 < n; k0 += MATMUL_BLOCK_K) {
-                        const size_t k_max = std::min(k0 + MATMUL_BLOCK_K, n);
+        parallel_for_chunks(m, matmul_par_threshold, [&](size_t row_begin, size_t row_end) {
+            for (size_t i0 = row_begin; i0 < row_end; i0 += matmul_block_m) {
+                const size_t i_max = std::min(i0 + matmul_block_m, row_end);
+                for (size_t j0 = 0; j0 < p; j0 += matmul_block_n) {
+                    const size_t j_max = std::min(j0 + matmul_block_n, p);
+                    for (size_t k0 = 0; k0 < n; k0 += matmul_block_k) {
+                        const size_t k_max = std::min(k0 + matmul_block_k, n);
                         for (size_t i = i0; i < i_max; ++i) {
                             const T* a_row = a + i * n;
                             T* c_row = c + i * p;
@@ -399,15 +549,12 @@ namespace np {
         });
     }
     
-    template<typename T>
-    concept NumericType = std::is_arithmetic_v<T> || std::is_same_v<T, Complex>;
-
     template<NumericType T> bool _isnan(T val) { return std::is_floating_point_v<T> ? std::isnan(static_cast<double>(val)) : false; }
     template<NumericType T> bool _isinf(T val) { return std::is_floating_point_v<T> ? std::isinf(static_cast<double>(val)) : false; }
     template<NumericType T> bool is_overflow(T val) {
-        if constexpr (std::is_same_v<T, Complex>) return abs_value(val) > OVERFLOW_THRESHOLD;
-        else if constexpr (std::is_unsigned_v<T>) return val > static_cast<T>(OVERFLOW_THRESHOLD);
-        else return abs_value(val) > OVERFLOW_THRESHOLD;
+        if constexpr (std::is_same_v<T, Complex>) return abs_value(val) > overflow_threshold;
+        else if constexpr (std::is_unsigned_v<T>) return val > static_cast<T>(overflow_threshold);
+        else return abs_value(val) > overflow_threshold;
     }
 
     template<NumericType T>
@@ -465,19 +612,80 @@ namespace np {
         static T apply(const T& lhs, const T& rhs) { return lhs / rhs; }
     };
 
+    struct GreaterOp {
+        template<typename T>
+        static bool apply(const T& lhs, const T& rhs) { return lhs > rhs; }
+    };
+
+    struct LessOp {
+        template<typename T>
+        static bool apply(const T& lhs, const T& rhs) { return lhs < rhs; }
+    };
+
+    struct GreaterEqualOp {
+        template<typename T>
+        static bool apply(const T& lhs, const T& rhs) { return lhs >= rhs; }
+    };
+
+    struct LessEqualOp {
+        template<typename T>
+        static bool apply(const T& lhs, const T& rhs) { return lhs <= rhs; }
+    };
+
+    struct EqualOp {
+        template<typename T>
+        static bool apply(const T& lhs, const T& rhs) { return lhs == rhs; }
+    };
+
+    struct NotEqualOp {
+        template<typename T>
+        static bool apply(const T& lhs, const T& rhs) { return lhs != rhs; }
+    };
+
+    struct LogicalAndOp {
+        template<typename T>
+        static bool apply(const T& lhs, const T& rhs) { return static_cast<bool>(lhs) && static_cast<bool>(rhs); }
+    };
+
+    struct LogicalOrOp {
+        template<typename T>
+        static bool apply(const T& lhs, const T& rhs) { return static_cast<bool>(lhs) || static_cast<bool>(rhs); }
+    };
+
+    struct LogicalXorOp {
+        template<typename T>
+        static bool apply(const T& lhs, const T& rhs) { return static_cast<bool>(lhs) != static_cast<bool>(rhs); }
+    };
+
+    struct LogicalNotOp {
+        template<typename T>
+        static bool apply(const T& value) { return !static_cast<bool>(value); }
+    };
+
     template<LazyArrayExpr Lhs, LazyArrayExpr Rhs, typename Op>
     class BinaryExpr {
     public:
         using value_type = typename std::decay_t<Lhs>::value_type;
 
         BinaryExpr(const Lhs& lhs_value, const Rhs& rhs_value)
-            : lhs(make_expr_storage(lhs_value)), rhs(make_expr_storage(rhs_value)), shape_cache(lhs_value.shape_vec()), size_cache(lhs_value.size()) {
-            assert(lhs_value.shape_vec() == rhs_value.shape_vec());
+            : lhs(make_expr_storage(lhs_value)),
+              rhs(make_expr_storage(rhs_value)),
+              shape_cache(detail::broadcast_shape(lhs_value.shape_vec(), rhs_value.shape_vec())),
+              size_cache(std::accumulate(shape_cache.begin(), shape_cache.end(), size_t(1), std::multiplies<>())),
+              out_strides(detail::compute_strides(shape_cache)),
+              lhs_shape_cache(lhs_value.shape_vec()),
+              rhs_shape_cache(rhs_value.shape_vec()),
+              lhs_strides(detail::compute_strides(lhs_shape_cache)),
+              rhs_strides(detail::compute_strides(rhs_shape_cache)) {
         }
 
         size_t size() const { return size_cache; }
         const std::vector<size_t>& shape_vec() const { return shape_cache; }
-        value_type eval_at(size_t idx) const { return Op::template apply<value_type>(access_expr_storage(lhs).eval_at(idx), access_expr_storage(rhs).eval_at(idx)); }
+        value_type eval_at(size_t idx) const {
+            const size_t lhs_index = detail::broadcast_offset(idx, shape_cache, out_strides, lhs_shape_cache, lhs_strides);
+            const size_t rhs_index = detail::broadcast_offset(idx, shape_cache, out_strides, rhs_shape_cache, rhs_strides);
+            return Op::template apply<value_type>(access_expr_storage(lhs).eval_at(lhs_index), access_expr_storage(rhs).eval_at(rhs_index));
+        }
         value_type operator[](size_t idx) const { return eval_at(idx); }
 
     private:
@@ -485,6 +693,11 @@ namespace np {
         ExprStorage<Rhs> rhs;
         std::vector<size_t> shape_cache;
         size_t size_cache = 0;
+        std::vector<size_t> out_strides;
+        std::vector<size_t> lhs_shape_cache;
+        std::vector<size_t> rhs_shape_cache;
+        std::vector<size_t> lhs_strides;
+        std::vector<size_t> rhs_strides;
     };
 
     template<LazyArrayExpr Expr, NumericType Scalar, typename Op>
@@ -527,6 +740,102 @@ namespace np {
         size_t size_cache = 0;
     };
 
+    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs, typename Op>
+    class BoolBinaryExpr {
+    public:
+        using value_type = bool;
+
+        BoolBinaryExpr(const Lhs& lhs_value, const Rhs& rhs_value)
+            : lhs(make_expr_storage(lhs_value)),
+              rhs(make_expr_storage(rhs_value)),
+              shape_cache(detail::broadcast_shape(lhs_value.shape_vec(), rhs_value.shape_vec())),
+              size_cache(std::accumulate(shape_cache.begin(), shape_cache.end(), size_t(1), std::multiplies<>())),
+              out_strides(detail::compute_strides(shape_cache)),
+              lhs_shape_cache(lhs_value.shape_vec()),
+              rhs_shape_cache(rhs_value.shape_vec()),
+              lhs_strides(detail::compute_strides(lhs_shape_cache)),
+              rhs_strides(detail::compute_strides(rhs_shape_cache)) {}
+
+        size_t size() const { return size_cache; }
+        const std::vector<size_t>& shape_vec() const { return shape_cache; }
+        bool eval_at(size_t idx) const {
+            const size_t lhs_index = detail::broadcast_offset(idx, shape_cache, out_strides, lhs_shape_cache, lhs_strides);
+            const size_t rhs_index = detail::broadcast_offset(idx, shape_cache, out_strides, rhs_shape_cache, rhs_strides);
+            return Op::apply(access_expr_storage(lhs).eval_at(lhs_index), access_expr_storage(rhs).eval_at(rhs_index));
+        }
+        bool operator[](size_t idx) const { return eval_at(idx); }
+
+    private:
+        ExprStorage<Lhs> lhs;
+        ExprStorage<Rhs> rhs;
+        std::vector<size_t> shape_cache;
+        size_t size_cache = 0;
+        std::vector<size_t> out_strides;
+        std::vector<size_t> lhs_shape_cache;
+        std::vector<size_t> rhs_shape_cache;
+        std::vector<size_t> lhs_strides;
+        std::vector<size_t> rhs_strides;
+    };
+
+    template<LazyArrayExpr Expr, NumericType Scalar, typename Op>
+    class BoolScalarExpr {
+    public:
+        using value_type = bool;
+
+        BoolScalarExpr(const Expr& expr_value, Scalar scalar_value)
+            : expr(make_expr_storage(expr_value)), scalar(static_cast<typename std::decay_t<Expr>::value_type>(scalar_value)), shape_cache(expr_value.shape_vec()), size_cache(expr_value.size()) {}
+
+        size_t size() const { return size_cache; }
+        const std::vector<size_t>& shape_vec() const { return shape_cache; }
+        bool eval_at(size_t idx) const { return Op::apply(access_expr_storage(expr).eval_at(idx), scalar); }
+        bool operator[](size_t idx) const { return eval_at(idx); }
+
+    private:
+        ExprStorage<Expr> expr;
+        typename std::decay_t<Expr>::value_type scalar;
+        std::vector<size_t> shape_cache;
+        size_t size_cache = 0;
+    };
+
+    template<NumericType Scalar, LazyArrayExpr Expr, typename Op>
+    class BoolLeftScalarExpr {
+    public:
+        using value_type = bool;
+
+        BoolLeftScalarExpr(Scalar scalar_value, const Expr& expr_value)
+            : scalar(static_cast<typename std::decay_t<Expr>::value_type>(scalar_value)), expr(make_expr_storage(expr_value)), shape_cache(expr_value.shape_vec()), size_cache(expr_value.size()) {}
+
+        size_t size() const { return size_cache; }
+        const std::vector<size_t>& shape_vec() const { return shape_cache; }
+        bool eval_at(size_t idx) const { return Op::apply(scalar, access_expr_storage(expr).eval_at(idx)); }
+        bool operator[](size_t idx) const { return eval_at(idx); }
+
+    private:
+        typename std::decay_t<Expr>::value_type scalar;
+        ExprStorage<Expr> expr;
+        std::vector<size_t> shape_cache;
+        size_t size_cache = 0;
+    };
+
+    template<LazyArrayExpr Expr, typename Op>
+    class BoolUnaryExpr {
+    public:
+        using value_type = bool;
+
+        explicit BoolUnaryExpr(const Expr& expr_value)
+            : expr(make_expr_storage(expr_value)), shape_cache(expr_value.shape_vec()), size_cache(expr_value.size()) {}
+
+        size_t size() const { return size_cache; }
+        const std::vector<size_t>& shape_vec() const { return shape_cache; }
+        bool eval_at(size_t idx) const { return Op::apply(access_expr_storage(expr).eval_at(idx)); }
+        bool operator[](size_t idx) const { return eval_at(idx); }
+
+    private:
+        ExprStorage<Expr> expr;
+        std::vector<size_t> shape_cache;
+        size_t size_cache = 0;
+    };
+
     struct RNG {
         std::mt19937 gen{std::random_device{}()};
         template<NumericType T> T rand() {
@@ -564,7 +873,7 @@ namespace np {
         CSRMatrix(size_t m, size_t n) : rows(m), cols(n) { row_ptr.resize(m + 1, 0); }
 
         template<typename DenseLike>
-        CSRMatrix(const DenseLike& dense_data, size_t m, size_t n, double threshold = SPARSE_THRESHOLD) {
+        CSRMatrix(const DenseLike& dense_data, size_t m, size_t n, double threshold = sparse_threshold) {
             rows = m; cols = n;
             row_ptr.resize(m + 1, 0);
             for (size_t i = 0; i < m; ++i) {
@@ -619,7 +928,7 @@ namespace np {
         C.row_ptr[0] = 0;
         for (size_t i = 0; i < A.rows; ++i) {
             for (const auto& [col, val] : local_rows[i]) {
-                if (std::abs(real_component(val)) > SPARSE_THRESHOLD) {
+                if (std::abs(real_component(val)) > sparse_threshold) {
                     C.values.push_back(val); C.col_idx.push_back(col); C.nnz++;
                 }
             }
@@ -691,7 +1000,7 @@ namespace np {
         const std::vector<size_t>& shape_vec() const { return shape; }
         T eval_at(size_t idx) const { return (*this)[idx]; }
         
-        void to_sparse(double threshold = SPARSE_THRESHOLD) {
+        void to_sparse(double threshold = sparse_threshold) {
             if (is_sparse || ndim() != 2) return;
             sparse_data = CSRMatrix<T>(dense_data, shape[0], shape[1], threshold);
             dense_data.clear();
@@ -722,6 +1031,17 @@ namespace np {
                 return T(0);
             }
             return dense_data[idx];
+        }
+
+        typename DenseStorage::reference at(const std::vector<size_t>& coords) {
+            assert(coords.size() == shape.size());
+            if (is_sparse) to_dense();
+            return dense_data[detail::ravel_index(coords, shape)];
+        }
+
+        T at(const std::vector<size_t>& coords) const {
+            assert(coords.size() == shape.size());
+            return (*this)[detail::ravel_index(coords, shape)];
         }
 
         // --- 取消所有隐式深拷贝的辅助函数 ---
@@ -769,9 +1089,198 @@ namespace np {
             return res;
         }
 
+        Mat<T> slice(const std::vector<Slice>& slices) const {
+            Mat<T> dense = *this;
+            dense.to_dense();
+            const size_t dims = dense.ndim();
+            std::vector<long long> starts(dims, 0), steps(dims, 1);
+            std::vector<size_t> out_shape(dims, 0);
+
+            for (size_t axis = 0; axis < dims; ++axis) {
+                const Slice slice_spec = axis < slices.size() ? slices[axis] : Slice::all();
+                assert(slice_spec.step != 0);
+                const long long step = slice_spec.step;
+                const long long axis_size = static_cast<long long>(dense.shape[axis]);
+                long long start = slice_spec.start.value_or(step > 0 ? 0 : axis_size - 1);
+                long long stop = slice_spec.stop.value_or(step > 0 ? axis_size : -1);
+                if (start < 0) start += axis_size;
+                if (stop < 0 && slice_spec.stop.has_value()) stop += axis_size;
+                if (step > 0) {
+                    start = std::clamp(start, 0LL, axis_size);
+                    stop = std::clamp(stop, 0LL, axis_size);
+                    out_shape[axis] = stop <= start ? 0 : static_cast<size_t>((stop - start + step - 1) / step);
+                } else {
+                    start = std::clamp(start, -1LL, axis_size - 1);
+                    stop = std::clamp(stop, -1LL, axis_size - 1);
+                    out_shape[axis] = start <= stop ? 0 : static_cast<size_t>((start - stop - step - 1) / (-step));
+                }
+                starts[axis] = start;
+                steps[axis] = step;
+            }
+
+            Mat<T> out(out_shape);
+            for (size_t index = 0; index < out.size(); ++index) {
+                auto coords = detail::unravel_index(index, out_shape);
+                std::vector<size_t> src_coords(dims, 0);
+                for (size_t axis = 0; axis < dims; ++axis) {
+                    src_coords[axis] = static_cast<size_t>(starts[axis] + static_cast<long long>(coords[axis]) * steps[axis]);
+                }
+                out.dense_data[index] = dense.at(src_coords);
+            }
+            return out;
+        }
+
+        Mat<T> operator()(std::initializer_list<Slice> slices) const {
+            return slice(std::vector<Slice>(slices.begin(), slices.end()));
+        }
+
+        Mat<T> operator()(std::initializer_list<IndexSpec> specs) const {
+            Mat<T> dense = *this;
+            dense.to_dense();
+
+            const std::vector<IndexSpec> spec_list(specs.begin(), specs.end());
+            std::vector<IndexSpec> expanded;
+            expanded.reserve(spec_list.size() + shape.size());
+            size_t consumed_axes = 0;
+            bool ellipsis_seen = false;
+            for (size_t spec_index = 0; spec_index < spec_list.size(); ++spec_index) {
+                const auto& spec = spec_list[spec_index];
+                if (std::holds_alternative<Slice>(spec.value) || std::holds_alternative<long long>(spec.value)) {
+                    ++consumed_axes;
+                } else if (std::holds_alternative<indexing::ellipsis_t>(spec.value)) {
+                    assert(!ellipsis_seen);
+                    ellipsis_seen = true;
+                    size_t remaining_consumers = 0;
+                    for (size_t remaining = spec_index + 1; remaining < spec_list.size(); ++remaining) {
+                        if (std::holds_alternative<Slice>(spec_list[remaining].value) || std::holds_alternative<long long>(spec_list[remaining].value)) {
+                            ++remaining_consumers;
+                        }
+                    }
+                    const size_t fill = shape.size() - consumed_axes - remaining_consumers;
+                    for (size_t i = 0; i < fill; ++i) expanded.emplace_back(Slice::all());
+                    continue;
+                }
+                expanded.push_back(spec);
+            }
+            size_t explicit_axes = 0;
+            for (const auto& spec : expanded) {
+                if (std::holds_alternative<Slice>(spec.value) || std::holds_alternative<long long>(spec.value)) ++explicit_axes;
+            }
+            while (explicit_axes < shape.size()) {
+                expanded.emplace_back(Slice::all());
+                ++explicit_axes;
+            }
+
+            struct ResolvedItem {
+                enum class Kind { slice, index, new_axis } kind;
+                long long start = 0;
+                long long step = 1;
+                size_t count = 1;
+                size_t fixed_index = 0;
+                size_t source_axis = 0;
+            };
+
+            std::vector<ResolvedItem> resolved;
+            resolved.reserve(expanded.size());
+            std::vector<size_t> out_shape;
+            size_t source_axis = 0;
+            for (const auto& spec : expanded) {
+                if (std::holds_alternative<indexing::new_axis_t>(spec.value)) {
+                    resolved.push_back({ResolvedItem::Kind::new_axis, 0, 1, 1, 0, source_axis});
+                    out_shape.push_back(1);
+                    continue;
+                }
+                if (std::holds_alternative<long long>(spec.value)) {
+                    const auto index = std::get<long long>(spec.value);
+                    const auto normalized = index < 0 ? static_cast<long long>(shape[source_axis]) + index : index;
+                    assert(normalized >= 0 && static_cast<size_t>(normalized) < shape[source_axis]);
+                    resolved.push_back({ResolvedItem::Kind::index, 0, 1, 0, static_cast<size_t>(normalized), source_axis});
+                    ++source_axis;
+                    continue;
+                }
+
+                const auto slice_spec = std::get<Slice>(spec.value);
+                const auto axis_size = static_cast<long long>(shape[source_axis]);
+                const auto step = slice_spec.step;
+                assert(step != 0);
+                long long start = slice_spec.start.value_or(step > 0 ? 0 : axis_size - 1);
+                long long stop = slice_spec.stop.value_or(step > 0 ? axis_size : -1);
+                if (start < 0) start += axis_size;
+                if (stop < 0 && slice_spec.stop.has_value()) stop += axis_size;
+                size_t count = 0;
+                if (step > 0) {
+                    start = std::clamp(start, 0LL, axis_size);
+                    stop = std::clamp(stop, 0LL, axis_size);
+                    count = stop <= start ? 0 : static_cast<size_t>((stop - start + step - 1) / step);
+                } else {
+                    start = std::clamp(start, -1LL, axis_size - 1);
+                    stop = std::clamp(stop, -1LL, axis_size - 1);
+                    count = start <= stop ? 0 : static_cast<size_t>((start - stop - step - 1) / (-step));
+                }
+                resolved.push_back({ResolvedItem::Kind::slice, start, step, count, 0, source_axis});
+                out_shape.push_back(count);
+                ++source_axis;
+            }
+
+            Mat<T> out(out_shape.empty() ? std::vector<size_t>{1} : out_shape);
+            for (size_t out_index = 0; out_index < out.size(); ++out_index) {
+                const auto out_coords = detail::unravel_index(out_index, out.shape);
+                std::vector<size_t> src_coords(shape.size(), 0);
+                size_t out_axis = 0;
+                for (const auto& item : resolved) {
+                    if (item.kind == ResolvedItem::Kind::new_axis) {
+                        ++out_axis;
+                        continue;
+                    }
+                    if (item.kind == ResolvedItem::Kind::index) {
+                        src_coords[item.source_axis] = item.fixed_index;
+                        continue;
+                    }
+                    src_coords[item.source_axis] = static_cast<size_t>(item.start + static_cast<long long>(out_coords[out_axis]) * item.step);
+                    ++out_axis;
+                }
+                out.dense_data[out_index] = dense.at(src_coords);
+            }
+            return out;
+        }
+
         Mat<T> ravel() const { return flatten(); }
 
         Mat<T> copy() const { return *this; }
+
+        Mat<T> gather(const std::vector<size_t>& indices) const {
+            Mat<T> out(std::vector<size_t>{indices.size()});
+            for (size_t i = 0; i < indices.size(); ++i) out.dense_data[i] = (*this)[indices[i]];
+            return out;
+        }
+
+        Mat<T> take(const std::vector<size_t>& indices, size_t axis = 0) const {
+            assert(axis < ndim());
+            Mat<T> dense = *this;
+            dense.to_dense();
+            std::vector<size_t> out_shape = shape;
+            out_shape[axis] = indices.size();
+            Mat<T> out(out_shape);
+            for (size_t out_index = 0; out_index < out.size(); ++out_index) {
+                auto coords = detail::unravel_index(out_index, out_shape);
+                assert(indices[coords[axis]] < shape[axis]);
+                coords[axis] = indices[coords[axis]];
+                out.dense_data[out_index] = dense.at(coords);
+            }
+            return out;
+        }
+
+        Mat<T> boolean_mask(const Mat<bool>& mask) const {
+            assert(mask.shape == shape);
+            std::vector<T> selected;
+            selected.reserve(size());
+            for (size_t i = 0; i < size(); ++i) {
+                if (mask[i]) selected.push_back((*this)[i]);
+            }
+            Mat<T> out(std::vector<size_t>{selected.size()});
+            out.dense_data.assign(selected.begin(), selected.end());
+            return out;
+        }
 
         template<typename U>
         Mat<U> astype() const {
@@ -796,7 +1305,7 @@ namespace np {
                 T acc = T(0);
                 for (size_t i = begin; i < end; ++i) acc += ptr[i];
                 return acc;
-            }, REDUCTION_THREADS);
+            }, reduction_threads);
         }
 
         Mat<T> sum(size_t axis) const {
@@ -823,11 +1332,17 @@ namespace np {
                     }
                     out.dense_data[index] = acc;
                 }
-            }, REDUCTION_THREADS);
+            }, reduction_threads);
             return out;
         }
 
         T mean() const { return sum() / static_cast<T>(size()); }
+
+        Mat<T> mean(size_t axis) const {
+            Mat<T> out = sum(axis);
+            out /= static_cast<T>(shape[axis]);
+            return out;
+        }
 
         T var() const {
             const T avg = mean();
@@ -847,6 +1362,39 @@ namespace np {
         }
 
         T std() const { return sqrt_value(var()); }
+
+        Mat<T> var(size_t axis) const {
+            Mat<T> dense = *this;
+            dense.to_dense();
+            assert(axis < dense.ndim());
+            const size_t dim = dense.ndim();
+            const size_t axis_size = dense.shape[axis];
+            size_t pre = 1, post = 1;
+            for (size_t i = 0; i < axis; ++i) pre *= dense.shape[i];
+            for (size_t i = axis + 1; i < dim; ++i) post *= dense.shape[i];
+            Mat<T> means = dense.mean(axis);
+            Mat<T> out;
+            for (size_t i = 0; i < dim; ++i) if (i != axis) out.shape.push_back(dense.shape[i]);
+            if (out.shape.empty()) out.shape = {1};
+            out.dense_data.resize(pre * post);
+            for (size_t index = 0; index < pre * post; ++index) {
+                const size_t p_idx = index / post;
+                const size_t q_idx = index % post;
+                T acc = T(0);
+                for (size_t a = 0; a < axis_size; ++a) {
+                    const T diff = dense.dense_data[p_idx * axis_size * post + a * post + q_idx] - means.dense_data[index];
+                    acc += diff * diff;
+                }
+                out.dense_data[index] = acc / static_cast<T>(axis_size);
+            }
+            return out;
+        }
+
+        Mat<T> std(size_t axis) const {
+            Mat<T> out = var(axis);
+            for (size_t i = 0; i < out.size(); ++i) out.dense_data[i] = sqrt_value(out.dense_data[i]);
+            return out;
+        }
 
         bool all() const {
             if (is_sparse) {
@@ -875,6 +1423,36 @@ namespace np {
             return best;
         }
 
+        Mat<size_t> argmax(size_t axis) const {
+            Mat<T> dense = *this;
+            dense.to_dense();
+            assert(axis < dense.ndim());
+            const size_t dim = dense.ndim();
+            const size_t axis_size = dense.shape[axis];
+            size_t pre = 1, post = 1;
+            for (size_t i = 0; i < axis; ++i) pre *= dense.shape[i];
+            for (size_t i = axis + 1; i < dim; ++i) post *= dense.shape[i];
+            Mat<size_t> out;
+            for (size_t i = 0; i < dim; ++i) if (i != axis) out.shape.push_back(dense.shape[i]);
+            if (out.shape.empty()) out.shape = {1};
+            out.dense_data.resize(pre * post);
+            for (size_t index = 0; index < pre * post; ++index) {
+                const size_t p_idx = index / post;
+                const size_t q_idx = index % post;
+                size_t best = 0;
+                T best_value = dense.dense_data[p_idx * axis_size * post + q_idx];
+                for (size_t a = 1; a < axis_size; ++a) {
+                    const T value = dense.dense_data[p_idx * axis_size * post + a * post + q_idx];
+                    if (value > best_value) {
+                        best_value = value;
+                        best = a;
+                    }
+                }
+                out.dense_data[index] = best;
+            }
+            return out;
+        }
+
         size_t argmin() const {
             assert(size() > 0);
             size_t best = 0;
@@ -882,6 +1460,36 @@ namespace np {
                 if ((*this)[i] < (*this)[best]) best = i;
             }
             return best;
+        }
+
+        Mat<size_t> argmin(size_t axis) const {
+            Mat<T> dense = *this;
+            dense.to_dense();
+            assert(axis < dense.ndim());
+            const size_t dim = dense.ndim();
+            const size_t axis_size = dense.shape[axis];
+            size_t pre = 1, post = 1;
+            for (size_t i = 0; i < axis; ++i) pre *= dense.shape[i];
+            for (size_t i = axis + 1; i < dim; ++i) post *= dense.shape[i];
+            Mat<size_t> out;
+            for (size_t i = 0; i < dim; ++i) if (i != axis) out.shape.push_back(dense.shape[i]);
+            if (out.shape.empty()) out.shape = {1};
+            out.dense_data.resize(pre * post);
+            for (size_t index = 0; index < pre * post; ++index) {
+                const size_t p_idx = index / post;
+                const size_t q_idx = index % post;
+                size_t best = 0;
+                T best_value = dense.dense_data[p_idx * axis_size * post + q_idx];
+                for (size_t a = 1; a < axis_size; ++a) {
+                    const T value = dense.dense_data[p_idx * axis_size * post + a * post + q_idx];
+                    if (value < best_value) {
+                        best_value = value;
+                        best = a;
+                    }
+                }
+                out.dense_data[index] = best;
+            }
+            return out;
         }
 
         T max() const {
@@ -911,7 +1519,7 @@ namespace np {
                     }
                     out.dense_data[index] = sub_max;
                 }
-            }, BANDWIDTH_THREADS);
+            }, bandwidth_threads);
             return out;
         }
 
@@ -942,7 +1550,7 @@ namespace np {
                     }
                     out.dense_data[index] = sub_min;
                 }
-            }, BANDWIDTH_THREADS);
+            }, bandwidth_threads);
             return out;
         }
 
@@ -992,13 +1600,13 @@ namespace np {
                 const T* rhs_ptr = reinterpret_cast<const T*>(vec_b);
                 return parallel_reduce_chunks<T>(count, 1 << 18, T(0), [&](size_t begin, size_t end) {
                     return dot_unrolled(lhs + begin, rhs_ptr + begin, end - begin);
-                }, REDUCTION_THREADS);
+                }, reduction_threads);
             } else {
                 return parallel_reduce_chunks<T>(count, 1 << 18, T(0), [&](size_t begin, size_t end) {
                     T acc = T(0);
                     for (size_t i = begin; i < end; ++i) acc += lhs[i] * static_cast<T>(vec_b[i]);
                     return acc;
-                }, REDUCTION_THREADS);
+                }, reduction_threads);
             }
         }
 
@@ -1011,19 +1619,8 @@ namespace np {
             dense_scalar_apply(dense_data.data(), dense_data.data(), size(), op); \
             return *this; \
         } \
-        Mat& operator OP##= (const Mat& rhs) { \
-            assert(shape == rhs.shape); \
-            if (is_sparse) to_dense(); \
-            std::vector<T> temp; const T* vec_r = rhs.get_data_ptr(temp); \
-            if constexpr (#OP[0] == '+') { \
-                dense_add(dense_data.data(), vec_r, dense_data.data(), size()); \
-            } else if constexpr (#OP[0] == '-') { \
-                dense_sub(dense_data.data(), vec_r, dense_data.data(), size()); \
-            } else if constexpr (#OP[0] == '*') { \
-                dense_mul(dense_data.data(), vec_r, dense_data.data(), size()); \
-            } else { \
-                dense_div(dense_data.data(), vec_r, dense_data.data(), size()); \
-            } \
+        template<LazyArrayExpr Expr> Mat& operator OP##= (const Expr& rhs) { \
+            apply_broadcast_inplace(rhs, [](const T& lhs_value, const T& rhs_value) { return std::FUNC_OBJ<T>()(lhs_value, rhs_value); }); \
             return *this; \
         }
 
@@ -1096,7 +1693,7 @@ namespace np {
                     if (i < j) std::swap(x[i], x[j]);
                 }
                 for (size_t len = 2; len <= n; len <<= 1) {
-                    double ang = 2 * PI / len; Complex wlen(std::cos(ang), std::sin(ang));
+                    double ang = 2 * std::numbers::pi_v<double> / len; Complex wlen(std::cos(ang), std::sin(ang));
                     for (size_t i = 0; i < n; i += len) {
                         Complex w(1);
                         for (size_t j = 0; j < len / 2; ++j) {
@@ -1123,7 +1720,7 @@ namespace np {
                 if (i < j) std::swap(vec[i], vec[j]);
             }
             for (size_t len = 2; len <= n; len <<= 1) {
-                double ang = 2 * PI / len; Complex wlen(std::cos(ang), std::sin(ang));
+                double ang = 2 * std::numbers::pi_v<double> / len; Complex wlen(std::cos(ang), std::sin(ang));
                 for (size_t i = 0; i < n; i += len) {
                     Complex w(1);
                     for (size_t j = 0; j < len / 2; ++j) {
@@ -1228,9 +1825,43 @@ namespace np {
         }
 
         static Mat where(const Mat<bool>& condition, const Mat& x, const Mat& y) {
-            assert(condition.shape == x.shape && x.shape == y.shape);
-            Mat out(x.shape);
-            for (size_t i = 0; i < x.size(); ++i) out.dense_data[i] = condition[i] ? x[i] : y[i];
+            const std::vector<size_t> xy_shape = detail::broadcast_shape(x.shape, y.shape);
+            const std::vector<size_t> out_shape = detail::broadcast_shape(condition.shape, xy_shape);
+            const auto out_strides = detail::compute_strides(out_shape);
+            const auto cond_strides = detail::compute_strides(condition.shape);
+            const auto x_strides = detail::compute_strides(x.shape);
+            const auto y_strides = detail::compute_strides(y.shape);
+            Mat out(out_shape);
+            for (size_t i = 0; i < out.size(); ++i) {
+                const size_t cond_idx = detail::broadcast_offset(i, out_shape, out_strides, condition.shape, cond_strides);
+                const size_t x_idx = detail::broadcast_offset(i, out_shape, out_strides, x.shape, x_strides);
+                const size_t y_idx = detail::broadcast_offset(i, out_shape, out_strides, y.shape, y_strides);
+                out.dense_data[i] = condition[cond_idx] ? x[x_idx] : y[y_idx];
+            }
+            return out;
+        }
+
+        static Mat<size_t> where(const Mat<bool>& condition) {
+            std::vector<size_t> coords;
+            for (size_t i = 0; i < condition.size(); ++i) {
+                if (!condition[i]) continue;
+                const auto unravelled = detail::unravel_index(i, condition.shape);
+                coords.insert(coords.end(), unravelled.begin(), unravelled.end());
+            }
+            Mat<size_t> out(std::vector<size_t>{condition.ndim() == 0 ? 0 : coords.size() / std::max<size_t>(condition.ndim(), 1), condition.ndim()});
+            out.dense_data.assign(coords.begin(), coords.end());
+            return out;
+        }
+
+        static Mat<size_t> where(const Mat<bool>& condition, size_t axis) {
+            assert(axis < condition.ndim());
+            std::vector<size_t> coords;
+            for (size_t i = 0; i < condition.size(); ++i) {
+                if (!condition[i]) continue;
+                coords.push_back(detail::unravel_index(i, condition.shape)[axis]);
+            }
+            Mat<size_t> out(std::vector<size_t>{coords.size()});
+            out.dense_data.assign(coords.begin(), coords.end());
             return out;
         }
 
@@ -1246,7 +1877,7 @@ namespace np {
             if (is_sparse) to_dense();
             parallel_for_chunks(size(), 1 << 18, [&](size_t begin, size_t end) {
                 for (size_t i = begin; i < end; ++i) dense_data[i] = pred(dense_data[i]);
-            }, BANDWIDTH_THREADS);
+            }, bandwidth_threads);
             return *this;
         }
 
@@ -1255,7 +1886,7 @@ namespace np {
             if (res.is_sparse) res.to_dense();
             parallel_for_chunks(res.size(), 1 << 18, [&](size_t begin, size_t end) {
                 for (size_t i = begin; i < end; ++i) res.dense_data[i] = std::clamp(res.dense_data[i], a_min, a_max);
-            }, BANDWIDTH_THREADS);
+            }, bandwidth_threads);
             return res;
         }
 
@@ -1300,6 +1931,30 @@ namespace np {
         }
 
     private:
+        template<LazyArrayExpr Expr, typename BinaryOp>
+        void apply_broadcast_inplace(const Expr& rhs, BinaryOp&& op) {
+            if (is_sparse) to_dense();
+            const auto rhs_shape = rhs.shape_vec();
+            const auto broadcasted = detail::broadcast_shape(shape, rhs_shape);
+            assert(broadcasted == shape);
+            if (rhs_shape == shape) {
+                parallel_for_chunks(size(), 1 << 18, [&](size_t begin, size_t end) {
+                    for (size_t i = begin; i < end; ++i) {
+                        dense_data[i] = op(dense_data[i], static_cast<T>(rhs.eval_at(i)));
+                    }
+                }, bandwidth_threads);
+                return;
+            }
+            const auto out_strides = detail::compute_strides(shape);
+            const auto rhs_strides = detail::compute_strides(rhs_shape);
+            parallel_for_chunks(size(), 1 << 18, [&](size_t begin, size_t end) {
+                for (size_t i = begin; i < end; ++i) {
+                    const size_t rhs_index = detail::broadcast_offset(i, shape, out_strides, rhs_shape, rhs_strides);
+                    dense_data[i] = op(dense_data[i], static_cast<T>(rhs.eval_at(rhs_index)));
+                }
+            }, bandwidth_threads);
+        }
+
         template<LazyArrayExpr Expr>
         void assign_from_expr(const Expr& expr) {
             shape = expr.shape_vec();
@@ -1308,7 +1963,7 @@ namespace np {
             dense_data.resize(expr.size());
             parallel_for_chunks(expr.size(), 1 << 18, [&](size_t begin, size_t end) {
                 for (size_t i = begin; i < end; ++i) dense_data[i] = static_cast<T>(expr.eval_at(i));
-            }, BANDWIDTH_THREADS);
+            }, bandwidth_threads);
         }
     };
 
@@ -1319,7 +1974,7 @@ namespace np {
         out.resize(total);
         parallel_for_chunks(total, 1 << 18, [&](size_t begin, size_t end) {
             for (size_t i = begin; i < end; ++i) out[i] = static_cast<Value>(expr.eval_at(i));
-        }, BANDWIDTH_THREADS);
+        }, bandwidth_threads);
     }
 
     template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
@@ -1373,6 +2028,76 @@ namespace np {
     auto operator/(Scalar scalar, const Expr& expr) {
         return LeftScalarExpr<Expr, Scalar, DivOp>(scalar, expr);
     }
+
+    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
+    auto operator>(const Lhs& lhs, const Rhs& rhs) { return BoolBinaryExpr<Lhs, Rhs, GreaterOp>(lhs, rhs); }
+
+    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
+    auto operator<(const Lhs& lhs, const Rhs& rhs) { return BoolBinaryExpr<Lhs, Rhs, LessOp>(lhs, rhs); }
+
+    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
+    auto operator>=(const Lhs& lhs, const Rhs& rhs) { return BoolBinaryExpr<Lhs, Rhs, GreaterEqualOp>(lhs, rhs); }
+
+    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
+    auto operator<=(const Lhs& lhs, const Rhs& rhs) { return BoolBinaryExpr<Lhs, Rhs, LessEqualOp>(lhs, rhs); }
+
+    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
+    auto operator==(const Lhs& lhs, const Rhs& rhs) { return BoolBinaryExpr<Lhs, Rhs, EqualOp>(lhs, rhs); }
+
+    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
+    auto operator!=(const Lhs& lhs, const Rhs& rhs) { return BoolBinaryExpr<Lhs, Rhs, NotEqualOp>(lhs, rhs); }
+
+    template<LazyArrayExpr Expr, NumericType Scalar>
+    auto operator>(const Expr& expr, Scalar scalar) { return BoolScalarExpr<Expr, Scalar, GreaterOp>(expr, scalar); }
+
+    template<LazyArrayExpr Expr, NumericType Scalar>
+    auto operator<(const Expr& expr, Scalar scalar) { return BoolScalarExpr<Expr, Scalar, LessOp>(expr, scalar); }
+
+    template<LazyArrayExpr Expr, NumericType Scalar>
+    auto operator>=(const Expr& expr, Scalar scalar) { return BoolScalarExpr<Expr, Scalar, GreaterEqualOp>(expr, scalar); }
+
+    template<LazyArrayExpr Expr, NumericType Scalar>
+    auto operator<=(const Expr& expr, Scalar scalar) { return BoolScalarExpr<Expr, Scalar, LessEqualOp>(expr, scalar); }
+
+    template<LazyArrayExpr Expr, NumericType Scalar>
+    auto operator==(const Expr& expr, Scalar scalar) { return BoolScalarExpr<Expr, Scalar, EqualOp>(expr, scalar); }
+
+    template<LazyArrayExpr Expr, NumericType Scalar>
+    auto operator!=(const Expr& expr, Scalar scalar) { return BoolScalarExpr<Expr, Scalar, NotEqualOp>(expr, scalar); }
+
+    template<NumericType Scalar, LazyArrayExpr Expr>
+    auto operator>(Scalar scalar, const Expr& expr) { return BoolLeftScalarExpr<Scalar, Expr, GreaterOp>(scalar, expr); }
+
+    template<NumericType Scalar, LazyArrayExpr Expr>
+    auto operator<(Scalar scalar, const Expr& expr) { return BoolLeftScalarExpr<Scalar, Expr, LessOp>(scalar, expr); }
+
+    template<NumericType Scalar, LazyArrayExpr Expr>
+    auto operator>=(Scalar scalar, const Expr& expr) { return BoolLeftScalarExpr<Scalar, Expr, GreaterEqualOp>(scalar, expr); }
+
+    template<NumericType Scalar, LazyArrayExpr Expr>
+    auto operator<=(Scalar scalar, const Expr& expr) { return BoolLeftScalarExpr<Scalar, Expr, LessEqualOp>(scalar, expr); }
+
+    template<NumericType Scalar, LazyArrayExpr Expr>
+    auto operator==(Scalar scalar, const Expr& expr) { return BoolLeftScalarExpr<Scalar, Expr, EqualOp>(scalar, expr); }
+
+    template<NumericType Scalar, LazyArrayExpr Expr>
+    auto operator!=(Scalar scalar, const Expr& expr) { return BoolLeftScalarExpr<Scalar, Expr, NotEqualOp>(scalar, expr); }
+
+    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
+    requires std::same_as<typename Lhs::value_type, bool> && std::same_as<typename Rhs::value_type, bool>
+    auto operator&(const Lhs& lhs, const Rhs& rhs) { return BoolBinaryExpr<Lhs, Rhs, LogicalAndOp>(lhs, rhs); }
+
+    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
+    requires std::same_as<typename Lhs::value_type, bool> && std::same_as<typename Rhs::value_type, bool>
+    auto operator|(const Lhs& lhs, const Rhs& rhs) { return BoolBinaryExpr<Lhs, Rhs, LogicalOrOp>(lhs, rhs); }
+
+    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
+    requires std::same_as<typename Lhs::value_type, bool> && std::same_as<typename Rhs::value_type, bool>
+    auto operator^(const Lhs& lhs, const Rhs& rhs) { return BoolBinaryExpr<Lhs, Rhs, LogicalXorOp>(lhs, rhs); }
+
+    template<LazyArrayExpr Expr>
+    requires std::same_as<typename Expr::value_type, bool>
+    auto operator!(const Expr& expr) { return BoolUnaryExpr<Expr, LogicalNotOp>(expr); }
 }
 
 
@@ -1522,7 +2247,7 @@ void test_numpy_interfaces() {
     ndarray a = {1.0, 4.0, 9.0, 16.0};
     auto sqrt_a = a.sqrt();
     auto log_exp = a.log().exp();
-    auto trig = ndarray{0.0, np::PI / 2.0}.sin();
+    auto trig = ndarray{0.0, std::numbers::pi_v<double> / 2.0}.sin();
     EXPECT_TRUE(std::abs(sqrt_a[3] - 4.0) < 1e-9);
     EXPECT_TRUE(std::abs(log_exp[2] - 9.0) < 1e-9);
     EXPECT_TRUE(std::abs(trig[1] - 1.0) < 1e-9);
@@ -1552,6 +2277,69 @@ void test_numpy_interfaces() {
 
     auto bools = ndarray{1.0, 1.0, 0.0}.astype<bool>();
     EXPECT_TRUE(bools.any() == true && bools.all() == false);
+}
+
+void test_broadcast_and_indexing() {
+    ndarray col(std::array<size_t, 2>{2, 1});
+    col[0] = 1.0;
+    col[1] = 2.0;
+    ndarray row = {{10.0, 20.0, 30.0}};
+    ndarray broadcasted = col + row;
+    EXPECT_TRUE(broadcasted.shape[0] == 2 && broadcasted.shape[1] == 3);
+    EXPECT_TRUE(broadcasted[0] == 11.0 && broadcasted[2] == 31.0 && broadcasted[5] == 32.0);
+
+    ndarray broadcast_assign = {{1.0, 1.0, 1.0}, {2.0, 2.0, 2.0}};
+    broadcast_assign += row;
+    EXPECT_TRUE(broadcast_assign[0] == 11.0 && broadcast_assign[5] == 32.0);
+
+    ndarray grid = {{0.0, 1.0, 2.0, 3.0}, {4.0, 5.0, 6.0, 7.0}, {8.0, 9.0, 10.0, 11.0}};
+    auto sliced = grid({np::Slice::from(0, 3, 2), np::Slice::from(1, 4, 2)});
+    EXPECT_TRUE(sliced.shape[0] == 2 && sliced.shape[1] == 2);
+    EXPECT_TRUE(sliced[0] == 1.0 && sliced[1] == 3.0 && sliced[2] == 9.0 && sliced[3] == 11.0);
+
+    auto reduced = grid({1, np::ellipsis});
+    EXPECT_TRUE(reduced.ndim() == 1 && reduced.size() == 4 && reduced[0] == 4.0 && reduced[3] == 7.0);
+
+    auto with_new_axis = grid({np::new_axis, 1, np::ellipsis});
+    EXPECT_TRUE(with_new_axis.ndim() == 2 && with_new_axis.shape[0] == 1 && with_new_axis.shape[1] == 4 && with_new_axis[2] == 6.0);
+
+    auto middle_column = grid({np::ellipsis, 2});
+    EXPECT_TRUE(middle_column.ndim() == 1 && middle_column.size() == 3 && middle_column[0] == 2.0 && middle_column[2] == 10.0);
+
+    auto taken = grid.take({2, 0}, 0);
+    EXPECT_TRUE(taken.shape[0] == 2 && taken.shape[1] == 4 && taken[0] == 8.0 && taken[4] == 0.0);
+
+    auto gathered = grid.flatten().gather({5, 1, 11});
+    EXPECT_TRUE(gathered.size() == 3 && gathered[0] == 5.0 && gathered[2] == 11.0);
+
+    auto mask = (grid > 5.0) & (grid != 9.0);
+    auto filtered = grid.boolean_mask(mask);
+    EXPECT_TRUE(filtered.size() == 5 && filtered[0] == 6.0 && filtered[4] == 11.0);
+
+    auto coords = ndarray::where(mask);
+    EXPECT_TRUE(coords.shape[0] == 5 && coords.shape[1] == 2);
+    EXPECT_TRUE(coords[0] == 1 && coords[1] == 2 && coords[8] == 2 && coords[9] == 3);
+
+    auto axis_coords = ndarray::where(mask, 1);
+    EXPECT_TRUE(axis_coords.size() == 5 && axis_coords[0] == 2 && axis_coords[4] == 3);
+
+    auto selected = ndarray::where(mask, grid, ndarray::full(std::vector<size_t>{1}, -1.0));
+    EXPECT_TRUE(selected.shape == grid.shape && selected[0] == -1.0 && selected[6] == 6.0 && selected[9] == -1.0);
+}
+
+void test_axis_reductions() {
+    ndarray a = {{1.0, 3.0, 2.0}, {4.0, 0.0, 5.0}};
+    auto mean0 = a.mean(0);
+    auto var1 = a.var(1);
+    auto std1 = a.std(1);
+    auto argmax0 = a.argmax(0);
+    auto argmin1 = a.argmin(1);
+
+    EXPECT_TRUE(mean0.shape[0] == 3 && std::abs(mean0[0] - 2.5) < 1e-9 && std::abs(mean0[2] - 3.5) < 1e-9);
+    EXPECT_TRUE(var1.shape[0] == 2 && std::abs(var1[0] - (2.0 / 3.0)) < 1e-9);
+    EXPECT_TRUE(std::abs(std1[1] - std::sqrt(14.0 / 3.0)) < 1e-9);
+    EXPECT_TRUE(argmax0.shape[0] == 3 && argmax0[0] == 1 && argmax0[1] == 0 && argmax0[2] == 1);
+    EXPECT_TRUE(argmin1.shape[0] == 2 && argmin1[0] == 0 && argmin1[1] == 1);
 }
 
 void test_lazy_eval() {
@@ -1668,6 +2456,8 @@ int main() {
     RUN_TEST(test_nan_inf);
     RUN_TEST(test_random_fft);
     RUN_TEST(test_numpy_interfaces);
+    RUN_TEST(test_broadcast_and_indexing);
+    RUN_TEST(test_axis_reductions);
     RUN_TEST(test_lazy_eval);
     RUN_TEST(test_custom_complex);
 
