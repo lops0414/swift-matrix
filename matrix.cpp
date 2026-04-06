@@ -21,6 +21,7 @@
 #include <optional>
 #include <variant>
 #include <numbers>
+#include <compare>
 
 namespace np {
 
@@ -86,16 +87,15 @@ namespace np {
 
             constexpr Complex operator+() const { return *this; }
             constexpr Complex operator-() const { return Complex(-real_part, -imag_part); }
+
+            friend constexpr bool operator==(const Complex&, const Complex&) = default;
+            friend constexpr auto operator<=>(const Complex&, const Complex&) = default;
         };
 
         constexpr Complex operator+(Complex lhs, const Complex& rhs) { return lhs += rhs; }
         constexpr Complex operator-(Complex lhs, const Complex& rhs) { return lhs -= rhs; }
         constexpr Complex operator*(Complex lhs, const Complex& rhs) { return lhs *= rhs; }
         constexpr Complex operator/(Complex lhs, const Complex& rhs) { return lhs /= rhs; }
-        constexpr bool operator==(const Complex& lhs, const Complex& rhs) {
-            return lhs.real_part == rhs.real_part && lhs.imag_part == rhs.imag_part;
-        }
-        constexpr bool operator!=(const Complex& lhs, const Complex& rhs) { return !(lhs == rhs); }
     }
 
     using types::Complex;
@@ -513,34 +513,35 @@ namespace np {
     }
 
     template<typename T>
-    void dense_blocked_matmul(const T* a, const T* b_t, T* c, size_t m, size_t n, size_t p) {
+    void dense_blocked_matmul(const T* a, const T* b, T* c, size_t m, size_t n, size_t p) {
         std::fill(c, c + m * p, T(0));
         parallel_for_chunks(m, matmul_par_threshold, [&](size_t row_begin, size_t row_end) {
             for (size_t i0 = row_begin; i0 < row_end; i0 += matmul_block_m) {
                 const size_t i_max = std::min(i0 + matmul_block_m, row_end);
-                for (size_t j0 = 0; j0 < p; j0 += matmul_block_n) {
-                    const size_t j_max = std::min(j0 + matmul_block_n, p);
-                    for (size_t k0 = 0; k0 < n; k0 += matmul_block_k) {
-                        const size_t k_max = std::min(k0 + matmul_block_k, n);
+                for (size_t k0 = 0; k0 < n; k0 += matmul_block_k) {
+                    const size_t k_max = std::min(k0 + matmul_block_k, n);
+                    for (size_t j0 = 0; j0 < p; j0 += matmul_block_n) {
+                        const size_t j_max = std::min(j0 + matmul_block_n, p);
                         for (size_t i = i0; i < i_max; ++i) {
                             const T* a_row = a + i * n;
                             T* c_row = c + i * p;
-                            for (size_t j = j0; j < j_max; ++j) {
-                                const T* b_row = b_t + j * n;
-                                T partial = T(0);
-                                size_t k = k0;
-                                for (; k + 7 < k_max; k += 8) {
-                                    partial += a_row[k] * b_row[k]
-                                             + a_row[k + 1] * b_row[k + 1]
-                                             + a_row[k + 2] * b_row[k + 2]
-                                             + a_row[k + 3] * b_row[k + 3]
-                                             + a_row[k + 4] * b_row[k + 4]
-                                             + a_row[k + 5] * b_row[k + 5]
-                                             + a_row[k + 6] * b_row[k + 6]
-                                             + a_row[k + 7] * b_row[k + 7];
+                            for (size_t k = k0; k < k_max; ++k) {
+                                const T a_ik = a_row[k];
+                                const T* b_row = b + k * p;
+                                size_t j = j0;
+                                for (; j + 7 < j_max; j += 8) {
+                                    c_row[j] += a_ik * b_row[j];
+                                    c_row[j + 1] += a_ik * b_row[j + 1];
+                                    c_row[j + 2] += a_ik * b_row[j + 2];
+                                    c_row[j + 3] += a_ik * b_row[j + 3];
+                                    c_row[j + 4] += a_ik * b_row[j + 4];
+                                    c_row[j + 5] += a_ik * b_row[j + 5];
+                                    c_row[j + 6] += a_ik * b_row[j + 6];
+                                    c_row[j + 7] += a_ik * b_row[j + 7];
                                 }
-                                for (; k < k_max; ++k) partial += a_row[k] * b_row[k];
-                                c_row[j] += partial;
+                                for (; j < j_max; ++j) {
+                                    c_row[j] += a_ik * b_row[j];
+                                }
                             }
                         }
                     }
@@ -612,34 +613,29 @@ namespace np {
         static T apply(const T& lhs, const T& rhs) { return lhs / rhs; }
     };
 
-    struct GreaterOp {
-        template<typename T>
-        static bool apply(const T& lhs, const T& rhs) { return lhs > rhs; }
-    };
+    enum class CompareKind { greater, less, greater_equal, less_equal, equal, not_equal };
 
-    struct LessOp {
-        template<typename T>
-        static bool apply(const T& lhs, const T& rhs) { return lhs < rhs; }
-    };
-
-    struct GreaterEqualOp {
-        template<typename T>
-        static bool apply(const T& lhs, const T& rhs) { return lhs >= rhs; }
-    };
-
-    struct LessEqualOp {
-        template<typename T>
-        static bool apply(const T& lhs, const T& rhs) { return lhs <= rhs; }
-    };
-
-    struct EqualOp {
-        template<typename T>
-        static bool apply(const T& lhs, const T& rhs) { return lhs == rhs; }
-    };
-
-    struct NotEqualOp {
-        template<typename T>
-        static bool apply(const T& lhs, const T& rhs) { return lhs != rhs; }
+    template<CompareKind Kind>
+    struct CompareOp {
+        template<typename Lhs, typename Rhs>
+        static bool apply(const Lhs& lhs, const Rhs& rhs) {
+            if constexpr (requires { lhs <=> rhs; }) {
+                const auto comparison = lhs <=> rhs;
+                if constexpr (Kind == CompareKind::greater) return std::is_gt(comparison);
+                if constexpr (Kind == CompareKind::less) return std::is_lt(comparison);
+                if constexpr (Kind == CompareKind::greater_equal) return std::is_gteq(comparison);
+                if constexpr (Kind == CompareKind::less_equal) return std::is_lteq(comparison);
+                if constexpr (Kind == CompareKind::equal) return std::is_eq(comparison);
+                return std::is_neq(comparison);
+            } else {
+                if constexpr (Kind == CompareKind::greater) return lhs > rhs;
+                if constexpr (Kind == CompareKind::less) return lhs < rhs;
+                if constexpr (Kind == CompareKind::greater_equal) return lhs >= rhs;
+                if constexpr (Kind == CompareKind::less_equal) return lhs <= rhs;
+                if constexpr (Kind == CompareKind::equal) return lhs == rhs;
+                return lhs != rhs;
+            }
+        }
     };
 
     struct LogicalAndOp {
@@ -1142,14 +1138,14 @@ namespace np {
             std::vector<IndexSpec> expanded;
             expanded.reserve(spec_list.size() + shape.size());
             size_t consumed_axes = 0;
-            bool ellipsis_seen = false;
             for (size_t spec_index = 0; spec_index < spec_list.size(); ++spec_index) {
                 const auto& spec = spec_list[spec_index];
                 if (std::holds_alternative<Slice>(spec.value) || std::holds_alternative<long long>(spec.value)) {
                     ++consumed_axes;
                 } else if (std::holds_alternative<indexing::ellipsis_t>(spec.value)) {
-                    assert(!ellipsis_seen);
-                    ellipsis_seen = true;
+                    assert(!std::any_of(spec_list.begin() + static_cast<std::ptrdiff_t>(spec_index + 1), spec_list.end(), [](const auto& item) {
+                        return std::holds_alternative<indexing::ellipsis_t>(item.value);
+                    }));
                     size_t remaining_consumers = 0;
                     for (size_t remaining = spec_index + 1; remaining < spec_list.size(); ++remaining) {
                         if (std::holds_alternative<Slice>(spec_list[remaining].value) || std::holds_alternative<long long>(spec_list[remaining].value)) {
@@ -1575,13 +1571,11 @@ namespace np {
             T* C_ptr = C.dense_data.data();
 
             if constexpr (std::is_same_v<T, U>) {
-                auto b_transposed = transpose_dense(vec_b, n, p);
-                dense_blocked_matmul(A_ptr, b_transposed.data(), C_ptr, m, n, p);
+                dense_blocked_matmul(A_ptr, vec_b, C_ptr, m, n, p);
             } else {
                 std::vector<T> b_cast(rhs.size());
                 for (size_t i = 0; i < rhs.size(); ++i) b_cast[i] = static_cast<T>(vec_b[i]);
-                auto b_transposed = transpose_dense(b_cast.data(), n, p);
-                dense_blocked_matmul(A_ptr, b_transposed.data(), C_ptr, m, n, p);
+                dense_blocked_matmul(A_ptr, b_cast.data(), C_ptr, m, n, p);
             }
             return C;
         }
@@ -2029,59 +2023,28 @@ namespace np {
         return LeftScalarExpr<Expr, Scalar, DivOp>(scalar, expr);
     }
 
-    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
-    auto operator>(const Lhs& lhs, const Rhs& rhs) { return BoolBinaryExpr<Lhs, Rhs, GreaterOp>(lhs, rhs); }
+    #define DEFINE_COMPARE_OPERATORS(OP_SYMBOL, COMPARE_KIND) \
+    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs> \
+    auto operator OP_SYMBOL(const Lhs& lhs, const Rhs& rhs) { \
+        return BoolBinaryExpr<Lhs, Rhs, CompareOp<CompareKind::COMPARE_KIND>>(lhs, rhs); \
+    } \
+    template<LazyArrayExpr Expr, NumericType Scalar> \
+    auto operator OP_SYMBOL(const Expr& expr, Scalar scalar) { \
+        return BoolScalarExpr<Expr, Scalar, CompareOp<CompareKind::COMPARE_KIND>>(expr, scalar); \
+    } \
+    template<NumericType Scalar, LazyArrayExpr Expr> \
+    auto operator OP_SYMBOL(Scalar scalar, const Expr& expr) { \
+        return BoolLeftScalarExpr<Scalar, Expr, CompareOp<CompareKind::COMPARE_KIND>>(scalar, expr); \
+    }
 
-    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
-    auto operator<(const Lhs& lhs, const Rhs& rhs) { return BoolBinaryExpr<Lhs, Rhs, LessOp>(lhs, rhs); }
+    DEFINE_COMPARE_OPERATORS(>, greater)
+    DEFINE_COMPARE_OPERATORS(<, less)
+    DEFINE_COMPARE_OPERATORS(>=, greater_equal)
+    DEFINE_COMPARE_OPERATORS(<=, less_equal)
+    DEFINE_COMPARE_OPERATORS(==, equal)
+    DEFINE_COMPARE_OPERATORS(!=, not_equal)
 
-    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
-    auto operator>=(const Lhs& lhs, const Rhs& rhs) { return BoolBinaryExpr<Lhs, Rhs, GreaterEqualOp>(lhs, rhs); }
-
-    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
-    auto operator<=(const Lhs& lhs, const Rhs& rhs) { return BoolBinaryExpr<Lhs, Rhs, LessEqualOp>(lhs, rhs); }
-
-    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
-    auto operator==(const Lhs& lhs, const Rhs& rhs) { return BoolBinaryExpr<Lhs, Rhs, EqualOp>(lhs, rhs); }
-
-    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
-    auto operator!=(const Lhs& lhs, const Rhs& rhs) { return BoolBinaryExpr<Lhs, Rhs, NotEqualOp>(lhs, rhs); }
-
-    template<LazyArrayExpr Expr, NumericType Scalar>
-    auto operator>(const Expr& expr, Scalar scalar) { return BoolScalarExpr<Expr, Scalar, GreaterOp>(expr, scalar); }
-
-    template<LazyArrayExpr Expr, NumericType Scalar>
-    auto operator<(const Expr& expr, Scalar scalar) { return BoolScalarExpr<Expr, Scalar, LessOp>(expr, scalar); }
-
-    template<LazyArrayExpr Expr, NumericType Scalar>
-    auto operator>=(const Expr& expr, Scalar scalar) { return BoolScalarExpr<Expr, Scalar, GreaterEqualOp>(expr, scalar); }
-
-    template<LazyArrayExpr Expr, NumericType Scalar>
-    auto operator<=(const Expr& expr, Scalar scalar) { return BoolScalarExpr<Expr, Scalar, LessEqualOp>(expr, scalar); }
-
-    template<LazyArrayExpr Expr, NumericType Scalar>
-    auto operator==(const Expr& expr, Scalar scalar) { return BoolScalarExpr<Expr, Scalar, EqualOp>(expr, scalar); }
-
-    template<LazyArrayExpr Expr, NumericType Scalar>
-    auto operator!=(const Expr& expr, Scalar scalar) { return BoolScalarExpr<Expr, Scalar, NotEqualOp>(expr, scalar); }
-
-    template<NumericType Scalar, LazyArrayExpr Expr>
-    auto operator>(Scalar scalar, const Expr& expr) { return BoolLeftScalarExpr<Scalar, Expr, GreaterOp>(scalar, expr); }
-
-    template<NumericType Scalar, LazyArrayExpr Expr>
-    auto operator<(Scalar scalar, const Expr& expr) { return BoolLeftScalarExpr<Scalar, Expr, LessOp>(scalar, expr); }
-
-    template<NumericType Scalar, LazyArrayExpr Expr>
-    auto operator>=(Scalar scalar, const Expr& expr) { return BoolLeftScalarExpr<Scalar, Expr, GreaterEqualOp>(scalar, expr); }
-
-    template<NumericType Scalar, LazyArrayExpr Expr>
-    auto operator<=(Scalar scalar, const Expr& expr) { return BoolLeftScalarExpr<Scalar, Expr, LessEqualOp>(scalar, expr); }
-
-    template<NumericType Scalar, LazyArrayExpr Expr>
-    auto operator==(Scalar scalar, const Expr& expr) { return BoolLeftScalarExpr<Scalar, Expr, EqualOp>(scalar, expr); }
-
-    template<NumericType Scalar, LazyArrayExpr Expr>
-    auto operator!=(Scalar scalar, const Expr& expr) { return BoolLeftScalarExpr<Scalar, Expr, NotEqualOp>(scalar, expr); }
+    #undef DEFINE_COMPARE_OPERATORS
 
     template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
     requires std::same_as<typename Lhs::value_type, bool> && std::same_as<typename Rhs::value_type, bool>
