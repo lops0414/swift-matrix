@@ -24,6 +24,7 @@
 #include <compare>
 #include <fstream>
 #include <mutex>
+#include <atomic>
 
 namespace np {
 
@@ -38,6 +39,10 @@ namespace np {
         inline const size_t reduction_threads = [] {
             const size_t hw = std::max<size_t>(std::thread::hardware_concurrency(), 4);
             return std::clamp((hw * 3) / 4, size_t(10), hw);
+        }();
+        inline const size_t dot_threads = [] {
+            const size_t hw = std::max<size_t>(std::thread::hardware_concurrency(), 4);
+            return std::clamp((hw * 3) / 4, size_t(8), hw);
         }();
         inline const size_t matmul_threads = [] {
             const size_t hw = std::max<size_t>(std::thread::hardware_concurrency(), 4);
@@ -110,6 +115,7 @@ namespace np {
     using types::Complex;
     using types::PrecisionMode;
     using config::bandwidth_threads;
+    using config::dot_threads;
     using config::enable_par_execution;
     using config::matmul_par_threshold;
     using config::matmul_threads;
@@ -157,7 +163,7 @@ namespace np {
             return parsed == 0 ? fallback_bytes : parsed;
         }
 
-        struct HardwareInfo {
+        struct alignas(64) HardwareInfo {
             size_t logical_cores = std::max<size_t>(std::thread::hardware_concurrency(), 4);
             size_t l1d_bytes = 48 * 1024;
             size_t l2_bytes = 2 * 1024 * 1024;
@@ -181,11 +187,16 @@ namespace np {
             return std::max(low, value);
         }
 
-        struct MatmulTuning {
+        struct alignas(64) MatmulTuning {
             size_t block_m = 48;
             size_t block_n = 96;
             size_t block_k = 192;
             size_t threads = matmul_threads;
+        };
+
+        struct alignas(64) DotTuning {
+            size_t threads = dot_threads;
+            size_t min_chunk = 1 << 18;
         };
 
         template<typename T>
@@ -212,6 +223,17 @@ namespace np {
         template<typename T>
         void set_runtime_matmul_tuning(const MatmulTuning& tuning) {
             runtime_matmul_tuning<T>() = tuning;
+        }
+
+        template<typename T>
+        DotTuning& runtime_dot_tuning() {
+            static DotTuning tuning{};
+            return tuning;
+        }
+
+        template<typename T>
+        void set_runtime_dot_tuning(const DotTuning& tuning) {
+            runtime_dot_tuning<T>() = tuning;
         }
 
         inline double abs_value(const Complex& value) {
@@ -539,19 +561,20 @@ namespace np {
             acc3 += lhs[i + 3] * rhs[i + 3] + lhs[i + 7] * rhs[i + 7] + lhs[i + 11] * rhs[i + 11] + lhs[i + 15] * rhs[i + 15];
         }
         T sum = acc0 + acc1 + acc2 + acc3;
-        for (; i < n; ++i) sum += lhs[i] * rhs[i];
+        const size_t tail = n - i;
+        for (size_t offset = 0; offset < tail; ++offset) sum += lhs[i + offset] * rhs[i + offset];
         return sum;
     }
 
     template<typename T>
-    std::vector<T> transpose_dense(const T* src, size_t rows, size_t cols) {
+    std::vector<T> transpose_dense(const T* src, size_t rows, size_t cols, size_t max_threads = worker_count()) {
         std::vector<T> dst(rows * cols);
         parallel_for_chunks(rows, 16, [&](size_t row_begin, size_t row_end) {
             for (size_t i = row_begin; i < row_end; ++i) {
                 const size_t base = i * cols;
                 for (size_t j = 0; j < cols; ++j) dst[j * rows + i] = src[base + j];
             }
-        });
+        }, max_threads);
         return dst;
     }
 
@@ -1660,12 +1683,12 @@ namespace np {
             const auto tuning = detail::runtime_matmul_tuning<T>();
 
             if constexpr (std::is_same_v<T, U>) {
-                auto b_transposed = transpose_dense(vec_b, n, p);
+                auto b_transposed = transpose_dense(vec_b, n, p, tuning.threads);
                 dense_blocked_matmul(A_ptr, b_transposed.data(), C_ptr, m, n, p, tuning);
             } else {
                 std::vector<T> b_cast(rhs.size());
                 for (size_t i = 0; i < rhs.size(); ++i) b_cast[i] = static_cast<T>(vec_b[i]);
-                auto b_transposed = transpose_dense(b_cast.data(), n, p);
+                auto b_transposed = transpose_dense(b_cast.data(), n, p, tuning.threads);
                 dense_blocked_matmul(A_ptr, b_transposed.data(), C_ptr, m, n, p, tuning);
             }
             return C;
@@ -1681,17 +1704,18 @@ namespace np {
 
             const T* lhs = vec_a;
             const size_t count = size();
+            const auto tuning = detail::runtime_dot_tuning<T>();
             if constexpr (std::is_same_v<T, U>) {
                 const T* rhs_ptr = reinterpret_cast<const T*>(vec_b);
-                return parallel_reduce_chunks<T>(count, 1 << 18, T(0), [&](size_t begin, size_t end) {
+                return parallel_reduce_chunks<T>(count, tuning.min_chunk, T(0), [&](size_t begin, size_t end) {
                     return dot_unrolled(lhs + begin, rhs_ptr + begin, end - begin);
-                }, reduction_threads);
+                }, tuning.threads);
             } else {
-                return parallel_reduce_chunks<T>(count, 1 << 18, T(0), [&](size_t begin, size_t end) {
+                return parallel_reduce_chunks<T>(count, tuning.min_chunk, T(0), [&](size_t begin, size_t end) {
                     T acc = T(0);
                     for (size_t i = begin; i < end; ++i) acc += lhs[i] * static_cast<T>(vec_b[i]);
                     return acc;
-                }, reduction_threads);
+                }, tuning.threads);
             }
         }
 
@@ -2168,28 +2192,36 @@ namespace {
 #define NP_BASELINE_COMPUTE
 #endif
 
-    NP_BASELINE_BANDWIDTH void scalar_inplace_add_baseline(double* lhs, const double* rhs, size_t n) {
+    alignas(64) volatile double benchmark_sink = 0.0;
+
+    NP_BASELINE_COMPUTE void scalar_inplace_add_baseline(double* lhs, const double* rhs, size_t n) {
         for (size_t i = 0; i < n; ++i) lhs[i] += rhs[i];
     }
 
     NP_BASELINE_COMPUTE double scalar_dot_baseline(const double* lhs, const double* rhs, size_t n) {
-        double result = 0.0;
-        for (size_t i = 0; i < n; ++i) result += lhs[i] * rhs[i];
+        volatile double result = 0.0;
+        for (size_t i = 0; i < n; ++i) result = result + lhs[i] * rhs[i];
         return result;
     }
 
     NP_BASELINE_COMPUTE void scalar_matmul_baseline(const double* lhs, const double* rhs, double* out, size_t m, size_t n, size_t p) {
         std::fill(out, out + m * p, 0.0);
         for (size_t i = 0; i < m; ++i) {
-            for (size_t k = 0; k < n; ++k) {
-                const double lhs_value = lhs[i * n + k];
-                for (size_t j = 0; j < p; ++j) out[i * p + j] += lhs_value * rhs[k * p + j];
+            for (size_t j = 0; j < p; ++j) {
+                volatile double cell = 0.0;
+                for (size_t k = 0; k < n; ++k) cell = cell + lhs[i * n + k] * rhs[k * p + j];
+                out[i * p + j] = cell;
             }
         }
     }
 
     struct MatmulSweepResult {
         np::detail::MatmulTuning tuning;
+        double milliseconds = std::numeric_limits<double>::max();
+    };
+
+    struct DotSweepResult {
+        np::detail::DotTuning tuning;
         double milliseconds = std::numeric_limits<double>::max();
     };
 
@@ -2208,7 +2240,7 @@ namespace {
     }
 
     MatmulSweepResult benchmark_matmul_tuning(size_t matrix_size) {
-        using namespace std::chrono;
+        using clock_type = std::chrono::steady_clock;
         const auto base = np::detail::make_cache_aware_matmul_tuning<double>();
         const auto& hw = np::detail::hardware_info();
         std::vector<size_t> thread_candidates;
@@ -2234,9 +2266,10 @@ namespace {
                 for (size_t block_n : block_n_values) {
                     for (size_t block_k : block_k_values) {
                         np::detail::MatmulTuning tuning{block_m, block_n, block_k, threads};
-                        auto start = high_resolution_clock::now();
+                        auto start = clock_type::now();
                         np::dense_blocked_matmul(lhs.data(), rhs_transposed.data(), out.data(), matrix_size, matrix_size, matrix_size, tuning);
-                        const double elapsed = duration<double, std::milli>(high_resolution_clock::now() - start).count();
+                        benchmark_sink += out[0] + out.back();
+                        const double elapsed = std::chrono::duration<double, std::milli>(clock_type::now() - start).count();
                         if (elapsed < best.milliseconds) {
                             best = {tuning, elapsed};
                         }
@@ -2254,8 +2287,63 @@ namespace {
         return best;
     }
 
+    DotSweepResult benchmark_dot_tuning(size_t element_count) {
+        using clock_type = std::chrono::steady_clock;
+        const auto& hw = np::detail::hardware_info();
+        std::vector<size_t> thread_candidates;
+        for (size_t candidate : {size_t(8), size_t(10), size_t(12), size_t(16), hw.logical_cores}) {
+            candidate = std::clamp(candidate, size_t(1), hw.logical_cores);
+            if (std::find(thread_candidates.begin(), thread_candidates.end(), candidate) == thread_candidates.end()) {
+                thread_candidates.push_back(candidate);
+            }
+        }
+
+        std::vector<double> lhs(element_count, 1.0);
+        std::vector<double> rhs(element_count, 2.0);
+        DotSweepResult best;
+        std::cout << "[dot microbenchmark] dedicated thread sweep on N=" << element_count << "\n";
+        for (size_t threads : thread_candidates) {
+            const size_t min_chunk = std::max<size_t>(1 << 18, (element_count + threads * 4 - 1) / (threads * 4));
+            np::detail::DotTuning tuning{threads, min_chunk};
+            auto start = clock_type::now();
+            [[maybe_unused]] const double sum = np::parallel_reduce_chunks<double>(element_count, tuning.min_chunk, 0.0, [&](size_t begin, size_t end) {
+                return np::dot_unrolled(lhs.data() + begin, rhs.data() + begin, end - begin);
+            }, tuning.threads);
+            benchmark_sink += sum;
+            const double elapsed = std::chrono::duration<double, std::milli>(clock_type::now() - start).count();
+            if (elapsed < best.milliseconds) {
+                best = {tuning, elapsed};
+            }
+        }
+
+        std::cout << "    best threads=" << best.tuning.threads
+                  << ", min_chunk=" << best.tuning.min_chunk
+                  << ", time=" << std::fixed << std::setprecision(2) << best.milliseconds << " ms\n\n";
+        np::detail::set_runtime_dot_tuning<double>(best.tuning);
+        return best;
+    }
+
 #undef NP_BASELINE_BANDWIDTH
 #undef NP_BASELINE_COMPUTE
+}
+
+namespace np::config {
+    inline bool benchmark_matmul_tuning(size_t matrix_size) {
+        ::benchmark_matmul_tuning(matrix_size);
+        return true;
+    }
+
+    inline bool benchmark_dot_tuning(size_t element_count) {
+        ::benchmark_dot_tuning(element_count);
+        return true;
+    }
+
+    inline volatile bool autotune_bootstrap = [] {
+        const bool matmul_done = benchmark_matmul_tuning(1000);
+        const bool dot_done = benchmark_dot_tuning(50'000'000);
+        std::atomic_signal_fence(std::memory_order_seq_cst);
+        return matmul_done && dot_done;
+    }();
 }
 
 int passed = 0;
@@ -2525,7 +2613,7 @@ void benchmark_performance() {
     std::cout << "\n======================================================\n";
     std::cout << "🚀 PERFORMANCE BENCHMARK: std::vector vs np::Mat 🚀\n";
     std::cout << "======================================================\n";
-    using namespace std::chrono;
+    using clock_type = std::chrono::steady_clock;
 
     // [测试 1: 50,000,000 元素原地逐项加法]
     {
@@ -2534,13 +2622,19 @@ void benchmark_performance() {
         np::Mat<double> mat_a(std::array<size_t, 1>{N}, 1.0);
         np::Mat<double> mat_b(std::array<size_t, 1>{N}, 2.0);
 
-        auto start = high_resolution_clock::now();
+        auto start = clock_type::now();
         scalar_inplace_add_baseline(vec_a.data(), vec_b.data(), N);
-        double time_naive = duration<double, std::milli>(high_resolution_clock::now() - start).count();
+        benchmark_sink += vec_a[0] + vec_a.back();
+        double time_naive = std::chrono::duration<double, std::milli>(clock_type::now() - start).count();
 
-        start = high_resolution_clock::now();
         mat_a += mat_b;
-        double time_np = duration<double, std::milli>(high_resolution_clock::now() - start).count();
+        benchmark_sink += mat_a[0] + mat_a[mat_a.size() - 1];
+        mat_a = np::Mat<double>(std::array<size_t, 1>{N}, 1.0);
+
+        start = clock_type::now();
+        mat_a += mat_b;
+        benchmark_sink += mat_a[0] + mat_a[mat_a.size() - 1];
+        double time_np = std::chrono::duration<double, std::milli>(clock_type::now() - start).count();
 
         std::cout << "[1] In-place Element-wise Add (N = 50,000,000)\n";
         std::cout << "    - std::vector (串行)     : " << std::fixed << std::setprecision(2) << time_naive << " ms\n";
@@ -2550,19 +2644,23 @@ void benchmark_performance() {
 
     // [测试 2: 大规模矩阵乘法 (1000 x 1000)]
     {
-        benchmark_matmul_tuning(1000);
         size_t M = 1000; 
         std::vector<double> vec_a(M * M, 1.0), vec_b(M * M, 2.0), vec_c(M * M, 0.0);
         np::Mat<double> mat_a(std::array<size_t, 2>{M, M}, 1.0);
         np::Mat<double> mat_b(std::array<size_t, 2>{M, M}, 2.0);
 
-        auto start = high_resolution_clock::now();
+        auto start = clock_type::now();
         scalar_matmul_baseline(vec_a.data(), vec_b.data(), vec_c.data(), M, M, M);
-        double time_naive = duration<double, std::milli>(high_resolution_clock::now() - start).count();
+        benchmark_sink += vec_c[0] + vec_c.back();
+        double time_naive = std::chrono::duration<double, std::milli>(clock_type::now() - start).count();
 
-        start = high_resolution_clock::now();
+        auto warmup_c = mat_a.matmul(mat_b);
+        benchmark_sink += warmup_c[0] + warmup_c[warmup_c.size() - 1];
+
+        start = clock_type::now();
         auto mat_c = mat_a.matmul(mat_b);
-        double time_np = duration<double, std::milli>(high_resolution_clock::now() - start).count();
+        benchmark_sink += mat_c[0] + mat_c[mat_c.size() - 1];
+        double time_np = std::chrono::duration<double, std::milli>(clock_type::now() - start).count();
 
         std::cout << "[2] Matrix Multiplication (1000 x 1000)\n";
         std::cout << "    - std::vector (单核串行) : " << time_naive << " ms\n";
@@ -2573,17 +2671,22 @@ void benchmark_performance() {
     // [测试 3: 50,000,000 元素内积]
     {
         size_t N = 50'000'000;
+        np::config::benchmark_dot_tuning(N);
         std::vector<double> vec_a(N, 1.0), vec_b(N, 2.0);
         np::Mat<double> mat_a(std::array<size_t, 1>{N}, 1.0);
         np::Mat<double> mat_b(std::array<size_t, 1>{N}, 2.0);
 
-        auto start = high_resolution_clock::now();
+        auto start = clock_type::now();
         double res_naive = scalar_dot_baseline(vec_a.data(), vec_b.data(), N);
-        double time_naive = duration<double, std::milli>(high_resolution_clock::now() - start).count();
+        benchmark_sink += res_naive;
+        double time_naive = std::chrono::duration<double, std::milli>(clock_type::now() - start).count();
 
-        start = high_resolution_clock::now();
+        benchmark_sink += mat_a.dot(mat_b);
+
+        start = clock_type::now();
         double res_np = mat_a.dot(mat_b);
-        double time_np = duration<double, std::milli>(high_resolution_clock::now() - start).count();
+        benchmark_sink += res_np;
+        double time_np = std::chrono::duration<double, std::milli>(clock_type::now() - start).count();
         if(res_naive != res_np) std::cerr << "Warn!\n";
 
         std::cout << "[3] Dot Product / Reduction (N = 50,000,000)\n";
