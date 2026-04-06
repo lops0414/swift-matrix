@@ -13,8 +13,7 @@
 #include <tuple>
 #include <limits>
 #include <string>
-#include <execution> // 重新引入执行策略加速
-#include <ranges>    // C++20 Ranges 用于无开销迭代器
+#include <execution> // 使用并行加速策略
 
 #if defined(__AVX__)
 #include <immintrin.h>
@@ -24,7 +23,7 @@ namespace np {
 
     // ==================== 1. 编译期核心配置 ====================
     constexpr bool ENABLE_PAR_EXECUTION = true; // 编译期控制是否启用 <execution> 并行策略
-    constexpr size_t PAR_THRESHOLD = 64;        // 触发并行的元素数阈值（为了方便单元测试触发，设为64，生产环境可改为1024）
+    constexpr size_t PAR_THRESHOLD = 64;        // 触发并行的元素数阈值
     
     static constexpr double SPARSE_THRESHOLD = 1e-9;
     static constexpr double OVERFLOW_THRESHOLD = 1e15;
@@ -37,12 +36,41 @@ namespace np {
     template<typename T>
     concept NumericType = std::is_arithmetic_v<T> || std::is_same_v<T, Complex>;
 
-    // ==================== 3. 并行执行包装器 (完美融合 <execution> 与回退) ====================
+    // ==================== 3. 完美兼容并行策略的自定义索引器 ====================
+    struct IndexIter {
+        using iterator_category = std::random_access_iterator_tag;
+        using value_type = size_t;
+        using difference_type = std::ptrdiff_t;
+        using pointer = size_t*;
+        using reference = size_t;
+        size_t val;
+        
+        IndexIter() : val(0) {}
+        IndexIter(size_t v) : val(v) {}
+        reference operator*() const { return val; }
+        IndexIter& operator++() { ++val; return *this; }
+        IndexIter operator++(int) { IndexIter tmp = *this; ++val; return tmp; }
+        IndexIter& operator--() { --val; return *this; }
+        IndexIter operator--(int) { IndexIter tmp = *this; --val; return tmp; }
+        IndexIter& operator+=(difference_type n) { val += n; return *this; }
+        IndexIter& operator-=(difference_type n) { val -= n; return *this; }
+        IndexIter operator+(difference_type n) const { return IndexIter(val + n); }
+        IndexIter operator-(difference_type n) const { return IndexIter(val - n); }
+        difference_type operator-(const IndexIter& other) const { return val - other.val; }
+        bool operator==(const IndexIter& other) const { return val == other.val; }
+        bool operator!=(const IndexIter& other) const { return val != other.val; }
+        bool operator<(const IndexIter& other) const { return val < other.val; }
+        bool operator>(const IndexIter& other) const { return val > other.val; }
+        bool operator<=(const IndexIter& other) const { return val <= other.val; }
+        bool operator>=(const IndexIter& other) const { return val >= other.val; }
+        reference operator[](difference_type n) const { return val + n; }
+    };
+
+    // ==================== 4. 并行执行包装器 ====================
     template<typename Iter, typename Func>
     void par_for_each(Iter begin, Iter end, Func&& f) {
         if constexpr (ENABLE_PAR_EXECUTION) {
             if (static_cast<size_t>(std::distance(begin, end)) >= PAR_THRESHOLD) {
-                // par_unseq 允许利用多线程并发与 SIMD 自动向量化
                 std::for_each(std::execution::par_unseq, begin, end, std::forward<Func>(f));
                 return;
             }
@@ -67,14 +95,13 @@ namespace np {
     T par_reduce(Iter begin, Iter end, T init) {
         if constexpr (ENABLE_PAR_EXECUTION) {
             if (static_cast<size_t>(std::distance(begin, end)) >= PAR_THRESHOLD) {
-                // 并行规约，多路树状合并天然减小舍入误差，替代 Kahan 的串行求和
                 return std::reduce(std::execution::par_unseq, begin, end, init);
             }
         }
-        return kahan_sum(begin, end, init); // 数据量小则退化为高精度串行求和
+        return kahan_sum(begin, end, init);
     }
 
-    // ==================== 4. SIMD 工具与跨平台 Fallback ====================
+    // ==================== 5. SIMD 工具与跨平台 Fallback ====================
     template<NumericType T>
     struct simd_traits {
         using vec_t = T;
@@ -126,7 +153,7 @@ namespace np {
         else return std::abs(static_cast<double>(val)) > OVERFLOW_THRESHOLD;
     }
 
-    // ==================== 5. CSR 稀疏矩阵及修复后的并行运算 ====================
+    // ==================== 6. CSR 稀疏矩阵及修复后的并行运算 ====================
     template<NumericType T>
     struct CSRMatrix {
         size_t rows = 0, cols = 0, nnz = 0;
@@ -168,11 +195,10 @@ namespace np {
         assert(A.cols == B.rows);
         CSRMatrix<T> C(A.rows, B.cols);
 
-        // 修复原版中的数据竞争问题：先将每一行的计算结果写入局部向量，再单线程汇总
         std::vector<std::vector<std::pair<size_t, T>>> local_rows(A.rows);
-        auto rows_view = std::views::iota(size_t{0}, A.rows);
+        IndexIter begin(0), end(A.rows);
 
-        par_for_each(rows_view.begin(), rows_view.end(), [&](size_t i) {
+        par_for_each(begin, end, [&](size_t i) {
             std::vector<std::pair<size_t, T>> row_temp;
             for (size_t a_k = A.row_ptr[i]; a_k < A.row_ptr[i + 1]; ++a_k) {
                 T a_val = A.values[a_k];
@@ -192,7 +218,6 @@ namespace np {
             local_rows[i] = std::move(row_temp);
         });
 
-        // 串行合并生成合法的 CSR 格式结构
         C.row_ptr[0] = 0;
         for (size_t i = 0; i < A.rows; ++i) {
             for (const auto& [col, val] : local_rows[i]) {
@@ -205,14 +230,14 @@ namespace np {
         return C;
     }
 
-    // ==================== 6. SIMD 加速引擎整合 <execution> ====================
+    // ==================== 7. SIMD 加速引擎整合 <execution> ====================
     template<NumericType T, typename Simd = simd_traits<T>, typename Op>
     void simd_mat_op(std::vector<T>& dst, const std::vector<T>& a, const std::vector<T>& b, Op op) {
         size_t size = a.size();
         size_t chunks = size / Simd::vec_size;
         
-        auto chunk_view = std::views::iota(size_t{0}, chunks);
-        par_for_each(chunk_view.begin(), chunk_view.end(), [&](size_t c) {
+        IndexIter begin(0), end(chunks);
+        par_for_each(begin, end, [&](size_t c) {
             size_t i = c * Simd::vec_size;
             auto vec_res = op(Simd::loadu(a.data() + i), Simd::loadu(b.data() + i));
             Simd::storeu(dst.data() + i, vec_res);
@@ -229,8 +254,8 @@ namespace np {
         size_t chunks = size / Simd::vec_size;
         auto vec_scalar = Simd::set1(scalar);
         
-        auto chunk_view = std::views::iota(size_t{0}, chunks);
-        par_for_each(chunk_view.begin(), chunk_view.end(), [&](size_t c) {
+        IndexIter begin(0), end(chunks);
+        par_for_each(begin, end, [&](size_t c) {
             size_t i = c * Simd::vec_size;
             auto vec_res = op(vec_scalar, Simd::loadu(a.data() + i));
             Simd::storeu(dst.data() + i, vec_res);
@@ -247,8 +272,8 @@ namespace np {
         size_t chunks = size / Simd::vec_size;
         auto vec_scalar = Simd::set1(scalar);
         
-        auto chunk_view = std::views::iota(size_t{0}, chunks);
-        par_for_each(chunk_view.begin(), chunk_view.end(), [&](size_t c) {
+        IndexIter begin(0), end(chunks);
+        par_for_each(begin, end, [&](size_t c) {
             size_t i = c * Simd::vec_size;
             auto vec_res = op(Simd::loadu(a.data() + i), vec_scalar);
             Simd::storeu(dst.data() + i, vec_res);
@@ -259,7 +284,7 @@ namespace np {
         }
     }
 
-    // ==================== 7. 辅助组件 ====================
+    // ==================== 8. 辅助组件 ====================
     struct RNG {
         std::mt19937 gen{std::random_device{}()};
         template<NumericType T> T rand() { return std::uniform_real_distribution<T>(0, 1)(gen); }
@@ -295,7 +320,7 @@ namespace np {
         }
     }
 
-    // ==================== 8. 核心：Mat 矩阵类 ====================
+    // ==================== 9. 核心：Mat 矩阵类 ====================
     template<NumericType T>
     class Mat {
     public:
@@ -349,20 +374,20 @@ namespace np {
             is_sparse = false;
         }
 
-        T& operator[](size_t idx) {
+        // 修复 std::vector<bool> 引用代理对象的问题
+        typename std::vector<T>::reference operator[](size_t idx) {
             if (is_sparse) to_dense();
             return dense_data[idx];
         }
 
-        const T& operator[](size_t idx) const {
+        T operator[](size_t idx) const {
             if (is_sparse) {
-                static T zero = T(0);
                 size_t i = idx / shape[1];
                 size_t j = idx % shape[1];
                 for (size_t k = sparse_data.row_ptr[i]; k < sparse_data.row_ptr[i+1]; ++k) {
                     if (sparse_data.col_idx[k] == j) return sparse_data.values[k];
                 }
-                return zero;
+                return T(0);
             }
             return dense_data[idx];
         }
@@ -386,7 +411,7 @@ namespace np {
                 res.is_sparse = true;
                 res.sparse_data = csr_t;
             } else {
-                res = Mat<T>({n, m}, T(0));
+                res = Mat<T>(std::array<size_t, 2>{n, m}, T(0)); // 修复窄化错误
                 for (size_t i = 0; i < m; ++i) {
                     for (size_t j = 0; j < n; ++j) res.dense_data[j * m + i] = dense_data[i * n + j];
                 }
@@ -448,11 +473,67 @@ namespace np {
             return *std::max_element(res.dense_data.begin(), res.dense_data.end());
         }
 
+        Mat<T> max(size_t axis) const {
+            static_assert(std::is_arithmetic_v<T>, "Requires arithmetic type");
+            Mat<T> res = *this;
+            if (res.is_sparse) res.to_dense();
+            size_t dim = res.ndim(), axis_size = res.shape[axis], pre = 1, post = 1;
+            for (size_t i = 0; i < axis; ++i) pre *= res.shape[i];
+            for (size_t i = axis + 1; i < dim; ++i) post *= res.shape[i];
+
+            Mat<T> out;
+            for (size_t i = 0; i < dim; ++i) if (i != axis) out.shape.push_back(res.shape[i]);
+            if (out.shape.empty()) out.shape = {1};
+
+            for (size_t p = 0; p < pre; ++p) {
+                for (size_t q = 0; q < post; ++q) {
+                    T sub_max = std::numeric_limits<T>::lowest();
+                    for (size_t a = 0; a < axis_size; ++a) {
+                        sub_max = std::max(sub_max, res.dense_data[p * axis_size * post + a * post + q]);
+                    }
+                    out.dense_data.push_back(sub_max);
+                }
+            }
+            return out;
+        }
+
+        T min() const {
+            static_assert(std::is_arithmetic_v<T>, "Requires arithmetic type");
+            Mat<T> res = *this;
+            if (res.is_sparse) res.to_dense();
+            return *std::min_element(res.dense_data.begin(), res.dense_data.end());
+        }
+
+        // 补回报错缺少的 min 方法
+        Mat<T> min(size_t axis) const {
+            static_assert(std::is_arithmetic_v<T>, "Requires arithmetic type");
+            Mat<T> res = *this;
+            if (res.is_sparse) res.to_dense();
+            size_t dim = res.ndim(), axis_size = res.shape[axis], pre = 1, post = 1;
+            for (size_t i = 0; i < axis; ++i) pre *= res.shape[i];
+            for (size_t i = axis + 1; i < dim; ++i) post *= res.shape[i];
+
+            Mat<T> out;
+            for (size_t i = 0; i < dim; ++i) if (i != axis) out.shape.push_back(res.shape[i]);
+            if (out.shape.empty()) out.shape = {1};
+
+            for (size_t p = 0; p < pre; ++p) {
+                for (size_t q = 0; q < post; ++q) {
+                    T sub_min = std::numeric_limits<T>::max();
+                    for (size_t a = 0; a < axis_size; ++a) {
+                        sub_min = std::min(sub_min, res.dense_data[p * axis_size * post + a * post + q]);
+                    }
+                    out.dense_data.push_back(sub_min);
+                }
+            }
+            return out;
+        }
+
         template<NumericType U>
         Mat<T> matmul(const Mat<U>& rhs) const {
             assert(ndim() == 2 && rhs.ndim() == 2 && shape[1] == rhs.shape[0]);
             size_t m = shape[0], n = shape[1], p = rhs.shape[1];
-            Mat<T> C({m, p}, T(0));
+            Mat<T> C(std::array<size_t, 2>{m, p}, T(0)); // 修复窄化和构造匹配错误
 
             if (is_sparse && rhs.is_sparse) {
                 C.sparse_data = csr_matmul(sparse_data, rhs.sparse_data);
@@ -462,9 +543,8 @@ namespace np {
                 Mat<T> a = *this, b = rhs;
                 a.to_dense(); b.to_dense();
 
-                auto rows_view = std::views::iota(size_t{0}, m);
-                // 多线程并发访问与运算矩阵行数据，性能绝佳！
-                par_for_each(rows_view.begin(), rows_view.end(), [&](size_t i) {
+                IndexIter begin(0), end(m);
+                par_for_each(begin, end, [&](size_t i) {
                     for (size_t k = 0; k < n; ++k) {
                         T A_ik = a.dense_data[i * n + k];
                         if (A_ik != T(0)) {
@@ -484,7 +564,6 @@ namespace np {
             Mat<T> a = *this; a.to_dense();
             Mat<T> b = rhs; b.to_dense();
             
-            // 使用 transform_reduce 进行极致并行内积计算
             if constexpr (ENABLE_PAR_EXECUTION) {
                 if (a.size() >= PAR_THRESHOLD) {
                     return std::transform_reduce(std::execution::par_unseq,
@@ -504,7 +583,7 @@ namespace np {
             Mat<T> a = *this; a.to_dense();
             std::vector<Complex> vec(a.dense_data.begin(), a.dense_data.end());
             _fft_1d_iter(vec);
-            Mat<Complex> res({vec.size()});
+            Mat<Complex> res(std::array<size_t, 1>{vec.size()}); // 修复窄化错误
             res.dense_data = vec;
             return res;
         }
@@ -516,7 +595,7 @@ namespace np {
             std::vector<Complex> vec(a.dense_data.size());
             for (size_t i = 0; i < size(); ++i) vec[i] = std::conj(static_cast<Complex>(a.dense_data[i]));
             _fft_1d_iter(vec);
-            Mat<Complex> res({vec.size()});
+            Mat<Complex> res(std::array<size_t, 1>{vec.size()}); // 修复窄化错误
             for (size_t i = 0; i < size(); ++i) res.dense_data[i] = std::conj(vec[i]) / static_cast<double>(size());
             return res;
         }
@@ -542,35 +621,32 @@ namespace np {
                 }
             }
 
-            Mat<T> res({n, n});
+            Mat<T> res(std::array<size_t, 2>{n, n}); // 修复窄化错误
             for (size_t i = 0; i < n; ++i) {
                 for (size_t j = 0; j < n; ++j) res.dense_data[i * n + j] = aug[i][n + j];
             }
             return res;
         }
 
-        template<size_t N>
-        static Mat zeros(const std::array<size_t, N>& shape) { return Mat(shape, T(0)); }
-
-        template<size_t N>
-        static Mat ones(const std::array<size_t, N>& shape) { return Mat(shape, T(1)); }
+        template<size_t N> static Mat zeros(const std::array<size_t, N>& shape) { return Mat(shape, T(0)); }
+        template<size_t N> static Mat ones(const std::array<size_t, N>& shape) { return Mat(shape, T(1)); }
 
         static Mat eye(size_t n) {
-            Mat<T> res({n, n}, T(0));
+            Mat<T> res(std::array<size_t, 2>{n, n}, T(0)); // 修复窄化错误
             for (size_t i = 0; i < n; ++i) res.dense_data[i * n + i] = T(1);
             return res;
         }
 
         static Mat arange(T start, T stop, T step = 1) {
             size_t count = std::max<size_t>(0, static_cast<size_t>((stop - start) / step));
-            Mat<T> res({count});
+            Mat<T> res(std::array<size_t, 1>{count}); // 修复窄化错误
             for (size_t i = 0; i < count; ++i) res.dense_data[i] = start + static_cast<T>(i) * step;
             return res;
         }
 
         static Mat linspace(T start, T stop, size_t num = 50) {
-            Mat<T> res({num});
-            T step = (num <= 1) ? 0 : (stop - start) / static_cast<T>(num - 1);
+            Mat<T> res(std::array<size_t, 1>{num}); // 修复窄化错误
+            T step = (num <= 1) ? T(0) : (stop - start) / static_cast<T>(num - 1);
             for (size_t i = 0; i < num; ++i) res.dense_data[i] = start + static_cast<T>(i) * step;
             return res;
         }
@@ -582,12 +658,12 @@ namespace np {
             Mat<T> res;
             if (axis == 0) {
                 assert(n == b.shape[1]);
-                res = Mat<T>({m + b.shape[0], n});
+                res = Mat<T>(std::array<size_t, 2>{m + b.shape[0], n}); // 修复窄化错误
                 for (size_t i = 0; i < m * n; ++i) res.dense_data[i] = static_cast<T>(a.dense_data[i]);
                 for (size_t i = 0; i < b.size(); ++i) res.dense_data[m * n + i] = static_cast<T>(b.dense_data[i]);
             } else {
                 assert(m == b.shape[0]);
-                res = Mat<T>({m, n + b.shape[1]});
+                res = Mat<T>(std::array<size_t, 2>{m, n + b.shape[1]}); // 修复窄化错误
                 size_t p = b.shape[1];
                 for (size_t i = 0; i < m; ++i) {
                     for (size_t j = 0; j < n; ++j) res.dense_data[i * (n + p) + j] = static_cast<T>(a.dense_data[i * n + j]);
@@ -620,14 +696,14 @@ namespace np {
         }
 
         Mat<bool> isnan() const {
-            Mat<bool> res({size()});
+            Mat<bool> res(std::array<size_t, 1>{size()}); // 修复窄化错误
             Mat<T> a = *this; a.to_dense();
             for (size_t i = 0; i < size(); ++i) res.dense_data[i] = _isnan(a.dense_data[i]);
             return res;
         }
 
         Mat<bool> isinf() const {
-            Mat<bool> res({size()});
+            Mat<bool> res(std::array<size_t, 1>{size()}); // 修复窄化错误
             Mat<T> a = *this; a.to_dense();
             for (size_t i = 0; i < size(); ++i) res.dense_data[i] = _isinf(a.dense_data[i]);
             return res;
@@ -746,13 +822,12 @@ void test_math_simd_par() {
     auto c = a + b;
     EXPECT_TRUE(c[0] == 3 && c[3] == 6);
     
-    // 生成超过阈值 (64) 的大数组，验证并行和 SIMD 是否能正常工作并产生正确结果
     ndarray large_a = ndarray::ones<1>({1000});
     ndarray large_b = ndarray::ones<1>({1000});
     auto large_c = large_a + large_b;
     EXPECT_TRUE(large_c[500] == 2.0 && large_c.size() == 1000);
 
-    large_a += 5.0; // 测试 parallel scalar 赋值运算
+    large_a += 5.0; 
     EXPECT_TRUE(large_a[999] == 6.0);
 }
 
@@ -766,7 +841,6 @@ void test_stats() {
     auto s0 = a.sum(0);
     EXPECT_TRUE(s0.shape[0] == 3 && s0[0] == 5 && s0[2] == 9);
 
-    // 测试带有 execution 并行加速的 Reduce
     ndarray large = ndarray::ones<1>({5000});
     EXPECT_TRUE(large.sum() == 5000.0);
 }
@@ -774,7 +848,7 @@ void test_stats() {
 void test_matrix() {
     ndarray a = {{1, 2}, {3, 4}};
     ndarray b = {{2, 0}, {1, 2}};
-    auto c = a.matmul(b); // 测试多线程并行的 MatMul
+    auto c = a.matmul(b); 
     EXPECT_TRUE(c[0] == 4 && c[1] == 4 && c[2] == 10 && c[3] == 8);
 
     auto t = a.transpose();
@@ -785,7 +859,6 @@ void test_matrix() {
     auto eye_approx = x.matmul(inv_x);
     EXPECT_TRUE(std::abs(eye_approx[0] - 1.0) < 1e-5 && std::abs(eye_approx[1]) < 1e-5);
     
-    // 测试多线程并行的内积 dot
     ndarray large_d1 = ndarray::ones<1>({2000});
     ndarray large_d2 = ndarray::ones<1>({2000});
     EXPECT_TRUE(large_d1.dot(large_d2) == 2000.0);
@@ -798,7 +871,7 @@ void test_sparse() {
     
     ndarray b = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
     b.to_sparse();
-    auto c = a.matmul(b); // 带有并行修复版本的 Sparse MatMul
+    auto c = a.matmul(b); 
     EXPECT_TRUE(c.is_sparse);
     c.to_dense();
     EXPECT_TRUE(c[0] == 1 && c[4] == 2 && c[8] == 3);
@@ -817,7 +890,6 @@ void test_utils() {
     auto z = ndarray::concatenate(c, c, 0);
     EXPECT_TRUE(z.shape[0] == 2 && z[5] == 0.0);
 
-    // map 使用多线程并行
     ndarray large_a = ndarray::ones<1>({1000});
     large_a.map([](double v) { return v * 3.0; });
     EXPECT_TRUE(large_a[500] == 3.0);
