@@ -52,8 +52,7 @@ namespace np {
         inline constexpr size_t par_threshold = 10000;
         inline constexpr size_t matmul_par_threshold = 128;
         inline std::pmr::memory_resource*& matrix_memory_resource_slot() {
-            static std::pmr::unsynchronized_pool_resource pool_resource;
-            static std::pmr::memory_resource* resource = &pool_resource;
+            static std::pmr::memory_resource* resource = std::pmr::get_default_resource();
             return resource;
         }
         inline std::pmr::memory_resource* matrix_memory_resource() {
@@ -308,6 +307,13 @@ namespace np {
             size_t threads = dot_threads;
             size_t min_chunk = 1 << 18;
         };
+
+        template<typename T, int Slot = 0>
+        std::vector<T>& thread_local_dense_buffer(size_t size) {
+            thread_local std::vector<T> buffer;
+            buffer.resize(size);
+            return buffer;
+        }
 
         template<typename T>
         MatmulTuning make_cache_aware_matmul_tuning() {
@@ -1110,14 +1116,19 @@ namespace np {
     }
 
     template<typename T>
-    std::vector<T> transpose_dense(const T* src, size_t rows, size_t cols, size_t max_threads = worker_count()) {
-        std::vector<T> dst(rows * cols);
+    void transpose_dense_into(const T* src, T* dst, size_t rows, size_t cols, size_t max_threads = worker_count()) {
         parallel_for_chunks(rows, 16, [&](size_t row_begin, size_t row_end) {
             for (size_t i = row_begin; i < row_end; ++i) {
                 const size_t base = i * cols;
                 for (size_t j = 0; j < cols; ++j) dst[j * rows + i] = src[base + j];
             }
         }, max_threads);
+    }
+
+    template<typename T>
+    std::vector<T> transpose_dense(const T* src, size_t rows, size_t cols, size_t max_threads = worker_count()) {
+        std::vector<T> dst(rows * cols);
+        transpose_dense_into(src, dst.data(), rows, cols, max_threads);
         return dst;
     }
 
@@ -1629,6 +1640,22 @@ namespace np {
         using dtype = T;
         using DenseStorage = std::vector<T, NoInitAllocator<T>>;
 
+        template<size_t N>
+        static Mat uninitialized(const std::array<size_t, N>& s, PrecisionMode mode = PrecisionMode::DOUBLE) {
+            return uninitialized(std::vector<size_t>(s.begin(), s.end()), mode);
+        }
+
+        static Mat uninitialized(const std::vector<size_t>& s, PrecisionMode mode = PrecisionMode::DOUBLE) {
+            Mat result;
+            result.shape = s;
+            result.is_sparse = false;
+            result.sparse_data = CSRMatrix<T>();
+            result.precision_mode = mode;
+            const size_t total = std::accumulate(s.begin(), s.end(), size_t(1), std::multiplies<>());
+            result.dense_data.resize(total);
+            return result;
+        }
+
         DenseStorage dense_data;
         std::vector<size_t> shape;
         bool is_sparse = false;
@@ -1753,10 +1780,9 @@ namespace np {
                 for (size_t j = 0; j < n; ++j) csr_t.row_ptr[j+1] = csr_t.nnz;
                 res.shape = {n, m}; res.is_sparse = true; res.sparse_data = csr_t;
             } else {
-                res = Mat<T>(std::array<size_t, 2>{n, m}); 
-                for (size_t i = 0; i < m; ++i) {
-                    for (size_t j = 0; j < n; ++j) res.dense_data[j * m + i] = dense_data[i * n + j];
-                }
+                res = Mat<T>::uninitialized(std::array<size_t, 2>{n, m}, precision_mode);
+                const auto tuning = detail::runtime_transpose_tuning<T>();
+                transpose_dense_into(dense_data.data(), res.dense_data.data(), m, n, tuning.threads);
             }
             return res;
         }
@@ -1804,7 +1830,7 @@ namespace np {
                 steps[axis] = step;
             }
 
-            Mat<T> out(out_shape);
+            Mat<T> out = Mat<T>::uninitialized(out_shape, precision_mode);
             for (size_t index = 0; index < out.size(); ++index) {
                 auto coords = detail::unravel_index(index, out_shape);
                 std::vector<size_t> src_coords(dims, 0);
@@ -1908,7 +1934,7 @@ namespace np {
                 ++source_axis;
             }
 
-            Mat<T> out(out_shape.empty() ? std::vector<size_t>{1} : out_shape);
+            Mat<T> out = Mat<T>::uninitialized(out_shape.empty() ? std::vector<size_t>{1} : out_shape, precision_mode);
             for (size_t out_index = 0; out_index < out.size(); ++out_index) {
                 const auto out_coords = detail::unravel_index(out_index, out.shape);
                 std::vector<size_t> src_coords(shape.size(), 0);
@@ -1946,7 +1972,7 @@ namespace np {
             dense.to_dense();
             std::vector<size_t> out_shape = shape;
             out_shape[axis] = indices.size();
-            Mat<T> out(out_shape);
+            Mat<T> out = Mat<T>::uninitialized(out_shape, precision_mode);
             for (size_t out_index = 0; out_index < out.size(); ++out_index) {
                 auto coords = detail::unravel_index(out_index, out_shape);
                 assert(indices[coords[axis]] < shape[axis]);
@@ -1970,7 +1996,7 @@ namespace np {
 
         template<typename U>
         Mat<U> astype() const {
-            Mat<U> out(shape);
+            Mat<U> out = Mat<U>::uninitialized(shape, precision_mode);
             if (is_sparse) {
                 for (size_t i = 0; i < size(); ++i) out.dense_data[i] = static_cast<U>((*this)[i]);
             } else {
@@ -2267,12 +2293,14 @@ namespace np {
             const auto transpose_tuning = detail::runtime_transpose_tuning<T>();
 
             if constexpr (std::is_same_v<T, U>) {
-                auto b_transposed = transpose_dense(vec_b, n, p, transpose_tuning.threads);
+                auto& b_transposed = detail::thread_local_dense_buffer<T, 0>(rhs.size());
+                transpose_dense_into(vec_b, b_transposed.data(), n, p, transpose_tuning.threads);
                 dense_blocked_matmul(A_ptr, b_transposed.data(), C_ptr, m, n, p, tuning);
             } else {
-                std::vector<T> b_cast(rhs.size());
+                auto& b_cast = detail::thread_local_dense_buffer<T, 0>(rhs.size());
                 for (size_t i = 0; i < rhs.size(); ++i) b_cast[i] = static_cast<T>(vec_b[i]);
-                auto b_transposed = transpose_dense(b_cast.data(), n, p, transpose_tuning.threads);
+                auto& b_transposed = detail::thread_local_dense_buffer<T, 1>(rhs.size());
+                transpose_dense_into(b_cast.data(), b_transposed.data(), n, p, transpose_tuning.threads);
                 dense_blocked_matmul(A_ptr, b_transposed.data(), C_ptr, m, n, p, tuning);
             }
             return C;
@@ -2325,7 +2353,7 @@ namespace np {
 #undef MAT_ASSIGN_OP
 
         Mat<T> abs() const {
-            Mat<T> out(shape);
+            Mat<T> out = Mat<T>::uninitialized(shape, precision_mode);
             if constexpr (std::is_same_v<T, Complex>) {
                 for (size_t i = 0; i < size(); ++i) out.dense_data[i] = T(abs_value((*this)[i]));
             } else {
@@ -2337,43 +2365,43 @@ namespace np {
         Mat<T> square() const { return power(T(2)); }
 
         Mat<T> sqrt() const {
-            Mat<T> out(shape);
+            Mat<T> out = Mat<T>::uninitialized(shape, precision_mode);
             for (size_t i = 0; i < size(); ++i) out.dense_data[i] = sqrt_value((*this)[i]);
             return out;
         }
 
         Mat<T> exp() const {
-            Mat<T> out(shape);
+            Mat<T> out = Mat<T>::uninitialized(shape, precision_mode);
             for (size_t i = 0; i < size(); ++i) out.dense_data[i] = exp_value((*this)[i]);
             return out;
         }
 
         Mat<T> log() const {
-            Mat<T> out(shape);
+            Mat<T> out = Mat<T>::uninitialized(shape, precision_mode);
             for (size_t i = 0; i < size(); ++i) out.dense_data[i] = log_value((*this)[i]);
             return out;
         }
 
         Mat<T> sin() const {
-            Mat<T> out(shape);
+            Mat<T> out = Mat<T>::uninitialized(shape, precision_mode);
             for (size_t i = 0; i < size(); ++i) out.dense_data[i] = sin_value((*this)[i]);
             return out;
         }
 
         Mat<T> cos() const {
-            Mat<T> out(shape);
+            Mat<T> out = Mat<T>::uninitialized(shape, precision_mode);
             for (size_t i = 0; i < size(); ++i) out.dense_data[i] = cos_value((*this)[i]);
             return out;
         }
 
         Mat<T> tan() const {
-            Mat<T> out(shape);
+            Mat<T> out = Mat<T>::uninitialized(shape, precision_mode);
             for (size_t i = 0; i < size(); ++i) out.dense_data[i] = tan_value((*this)[i]);
             return out;
         }
 
         Mat<T> power(T exponent) const {
-            Mat<T> out(shape);
+            Mat<T> out = Mat<T>::uninitialized(shape, precision_mode);
             for (size_t i = 0; i < size(); ++i) out.dense_data[i] = pow_value((*this)[i], exponent);
             return out;
         }
@@ -2400,7 +2428,7 @@ namespace np {
                 }
             };
             _fft_1d_iter(comp_vec);
-            Mat<Complex> res(std::array<size_t, 1>{comp_vec.size()}); 
+            Mat<Complex> res = Mat<Complex>::uninitialized(std::array<size_t, 1>{comp_vec.size()}); 
             res.dense_data.assign(comp_vec.begin(), comp_vec.end());
             return res;
         }
@@ -2426,7 +2454,7 @@ namespace np {
                 }
             }
             
-            Mat<Complex> res(std::array<size_t, 1>{vec.size()}); 
+            Mat<Complex> res = Mat<Complex>::uninitialized(std::array<size_t, 1>{vec.size()}); 
             for (size_t i = 0; i < size(); ++i) res.dense_data[i] = conj_value(vec[i]) / static_cast<double>(size());
             return res;
         }
@@ -2452,7 +2480,7 @@ namespace np {
                 }
             }
 
-            Mat<T> res(std::array<size_t, 2>{n, n});
+            Mat<T> res = Mat<T>::uninitialized(std::array<size_t, 2>{n, n}, precision_mode);
             for (size_t i = 0; i < n; ++i) {
                 for (size_t j = 0; j < n; ++j) res.dense_data[i * n + j] = aug[i][n + j];
             }
@@ -2472,7 +2500,7 @@ namespace np {
         
         static Mat arange(T start, T stop, T step = 1) {
             size_t count = std::max<size_t>(0, static_cast<size_t>((stop - start) / step));
-            Mat<T> res(std::array<size_t, 1>{count});
+            Mat<T> res = Mat<T>::uninitialized(std::array<size_t, 1>{count}, PrecisionMode::DOUBLE);
             for (size_t i = 0; i < count; ++i) {
                 res.dense_data[i] = start + static_cast<T>(i) * step; 
             }
@@ -2480,7 +2508,7 @@ namespace np {
         }
         
         static Mat linspace(T start, T stop, size_t num = 50) {
-            Mat<T> res(std::array<size_t, 1>{num});
+            Mat<T> res = Mat<T>::uninitialized(std::array<size_t, 1>{num}, PrecisionMode::DOUBLE);
             T step = (num <= 1) ? T(0) : (stop - start) / static_cast<T>(num - 1);
             for (size_t i = 0; i < num; ++i) {
                 res.dense_data[i] = start + static_cast<T>(i) * step; 
@@ -2587,14 +2615,14 @@ namespace np {
         }
 
         Mat<bool> isnan() const {
-            Mat<bool> res(std::array<size_t, 1>{size()}); 
+            Mat<bool> res = Mat<bool>::uninitialized(std::array<size_t, 1>{size()}); 
             Mat<T> a = *this; a.to_dense();
             for (size_t i = 0; i < size(); ++i) res.dense_data[i] = _isnan(a.dense_data[i]);
             return res;
         }
 
         Mat<bool> isinf() const {
-            Mat<bool> res(std::array<size_t, 1>{size()}); 
+            Mat<bool> res = Mat<bool>::uninitialized(std::array<size_t, 1>{size()}); 
             Mat<T> a = *this; a.to_dense();
             for (size_t i = 0; i < size(); ++i) res.dense_data[i] = _isinf(a.dense_data[i]);
             return res;
@@ -2617,13 +2645,13 @@ namespace np {
         }
 
         template<size_t N> static Mat rand(const std::array<size_t, N>& shape) {
-            Mat<T> res(shape); for (auto& v : res.dense_data) v = global_rng.rand<T>(); return res;
+            Mat<T> res = Mat<T>::uninitialized(shape); for (auto& v : res.dense_data) v = global_rng.rand<T>(); return res;
         }
         template<size_t N> static Mat randn(const std::array<size_t, N>& shape) {
-            Mat<T> res(shape); for (auto& v : res.dense_data) v = global_rng.randn<T>(); return res;
+            Mat<T> res = Mat<T>::uninitialized(shape); for (auto& v : res.dense_data) v = global_rng.randn<T>(); return res;
         }
         template<size_t N, NumericType IntType> static Mat randint(IntType low, IntType high, const std::array<size_t, N>& shape) {
-            Mat<T> res(shape); for (auto& v : res.dense_data) v = static_cast<T>(global_rng.randint<IntType>(low, high)); return res;
+            Mat<T> res = Mat<T>::uninitialized(shape); for (auto& v : res.dense_data) v = static_cast<T>(global_rng.randint<IntType>(low, high)); return res;
         }
 
     private:
@@ -2858,10 +2886,15 @@ namespace {
         TransposeSweepResult best;
         std::cout << "\n[transpose microbenchmark] dedicated thread sweep on " << matrix_size << " x " << matrix_size << "\n";
         for (size_t threads : thread_candidates) {
-            auto start = clock_type::now();
-            auto transposed = np::transpose_dense(rhs.data(), matrix_size, matrix_size, threads);
-            benchmark_sink += transposed[0] + transposed.back();
-            const double elapsed = std::chrono::duration<double, std::milli>(clock_type::now() - start).count();
+            auto warmup = np::transpose_dense(rhs.data(), matrix_size, matrix_size, threads);
+            benchmark_sink += warmup[0] + warmup.back();
+            double elapsed = std::numeric_limits<double>::max();
+            for (size_t sample = 0; sample < 2; ++sample) {
+                auto start = clock_type::now();
+                auto transposed = np::transpose_dense(rhs.data(), matrix_size, matrix_size, threads);
+                benchmark_sink += transposed[0] + transposed.back();
+                elapsed = std::min(elapsed, std::chrono::duration<double, std::milli>(clock_type::now() - start).count());
+            }
             if (elapsed < best.milliseconds) {
                 best = {np::detail::TransposeTuning{threads}, elapsed};
             }
@@ -2901,10 +2934,15 @@ namespace {
                 for (size_t block_n : block_n_values) {
                     for (size_t block_k : block_k_values) {
                         np::detail::MatmulTuning tuning{block_m, block_n, block_k, threads};
-                        auto start = clock_type::now();
                         np::dense_blocked_matmul(lhs.data(), rhs_transposed.data(), out.data(), matrix_size, matrix_size, matrix_size, tuning);
                         benchmark_sink += out[0] + out.back();
-                        const double elapsed = std::chrono::duration<double, std::milli>(clock_type::now() - start).count();
+                        double elapsed = std::numeric_limits<double>::max();
+                        for (size_t sample = 0; sample < 2; ++sample) {
+                            auto start = clock_type::now();
+                            np::dense_blocked_matmul(lhs.data(), rhs_transposed.data(), out.data(), matrix_size, matrix_size, matrix_size, tuning);
+                            benchmark_sink += out[0] + out.back();
+                            elapsed = std::min(elapsed, std::chrono::duration<double, std::milli>(clock_type::now() - start).count());
+                        }
                         if (elapsed < best.milliseconds) {
                             best = {tuning, elapsed};
                         }
@@ -3250,6 +3288,25 @@ void benchmark_performance() {
     std::cout << "🚀 PERFORMANCE BENCHMARK: std::vector vs np::Mat 🚀\n";
     std::cout << "======================================================\n";
     using clock_type = std::chrono::steady_clock;
+    auto best_of = [&](auto&& fn, size_t samples = 3) {
+        double best = std::numeric_limits<double>::max();
+        for (size_t sample = 0; sample < samples; ++sample) {
+            const auto start = clock_type::now();
+            fn();
+            best = std::min(best, std::chrono::duration<double, std::milli>(clock_type::now() - start).count());
+        }
+        return best;
+    };
+    auto best_of_with_setup = [&](auto&& setup, auto&& fn, size_t samples = 3) {
+        double best = std::numeric_limits<double>::max();
+        for (size_t sample = 0; sample < samples; ++sample) {
+            setup();
+            const auto start = clock_type::now();
+            fn();
+            best = std::min(best, std::chrono::duration<double, std::milli>(clock_type::now() - start).count());
+        }
+        return best;
+    };
 
     // [测试 1: 50,000,000 元素原地逐项加法]
     {
@@ -3258,19 +3315,23 @@ void benchmark_performance() {
         np::Mat<double> mat_a(std::array<size_t, 1>{N}, 1.0);
         np::Mat<double> mat_b(std::array<size_t, 1>{N}, 2.0);
 
-        auto start = clock_type::now();
-        scalar_inplace_add_baseline(vec_a.data(), vec_b.data(), N);
-        benchmark_sink += vec_a[0] + vec_a.back();
-        double time_naive = std::chrono::duration<double, std::milli>(clock_type::now() - start).count();
+        double time_naive = best_of_with_setup([&] {
+            std::fill(vec_a.begin(), vec_a.end(), 1.0);
+        }, [&] {
+            scalar_inplace_add_baseline(vec_a.data(), vec_b.data(), N);
+            benchmark_sink += vec_a[0] + vec_a.back();
+        });
 
         mat_a += mat_b;
         benchmark_sink += mat_a[0] + mat_a[mat_a.size() - 1];
         mat_a = np::Mat<double>(std::array<size_t, 1>{N}, 1.0);
 
-        start = clock_type::now();
-        mat_a += mat_b;
-        benchmark_sink += mat_a[0] + mat_a[mat_a.size() - 1];
-        double time_np = std::chrono::duration<double, std::milli>(clock_type::now() - start).count();
+        double time_np = best_of_with_setup([&] {
+            std::fill(mat_a.dense_data.begin(), mat_a.dense_data.end(), 1.0);
+        }, [&] {
+            mat_a += mat_b;
+            benchmark_sink += mat_a[0] + mat_a[mat_a.size() - 1];
+        });
 
         std::cout << "[1] In-place Element-wise Add (N = 50,000,000)\n";
         std::cout << "    - std::vector (串行)     : " << std::fixed << std::setprecision(2) << time_naive << " ms\n";
@@ -3285,18 +3346,18 @@ void benchmark_performance() {
         np::Mat<double> mat_a(std::array<size_t, 2>{M, M}, 1.0);
         np::Mat<double> mat_b(std::array<size_t, 2>{M, M}, 2.0);
 
-        auto start = clock_type::now();
-        scalar_matmul_baseline(vec_a.data(), vec_b.data(), vec_c.data(), M, M, M);
-        benchmark_sink += vec_c[0] + vec_c.back();
-        double time_naive = std::chrono::duration<double, std::milli>(clock_type::now() - start).count();
+        double time_naive = best_of([&] {
+            scalar_matmul_baseline(vec_a.data(), vec_b.data(), vec_c.data(), M, M, M);
+            benchmark_sink += vec_c[0] + vec_c.back();
+        }, 2);
 
         auto warmup_c = mat_a.matmul(mat_b);
         benchmark_sink += warmup_c[0] + warmup_c[warmup_c.size() - 1];
 
-        start = clock_type::now();
-        auto mat_c = mat_a.matmul(mat_b);
-        benchmark_sink += mat_c[0] + mat_c[mat_c.size() - 1];
-        double time_np = std::chrono::duration<double, std::milli>(clock_type::now() - start).count();
+        double time_np = best_of([&] {
+            auto mat_c = mat_a.matmul(mat_b);
+            benchmark_sink += mat_c[0] + mat_c[mat_c.size() - 1];
+        });
 
         std::cout << "[2] Matrix Multiplication (1000 x 1000)\n";
         std::cout << "    - std::vector (单核串行) : " << time_naive << " ms\n";
@@ -3311,17 +3372,19 @@ void benchmark_performance() {
         np::Mat<double> mat_a(std::array<size_t, 1>{N}, 1.0);
         np::Mat<double> mat_b(std::array<size_t, 1>{N}, 2.0);
 
-        auto start = clock_type::now();
-        double res_naive = scalar_dot_baseline(vec_a.data(), vec_b.data(), N);
-        benchmark_sink += res_naive;
-        double time_naive = std::chrono::duration<double, std::milli>(clock_type::now() - start).count();
+        double res_naive = 0.0;
+        double time_naive = best_of([&] {
+            res_naive = scalar_dot_baseline(vec_a.data(), vec_b.data(), N);
+            benchmark_sink += res_naive;
+        });
 
         benchmark_sink += mat_a.dot(mat_b);
 
-        start = clock_type::now();
-        double res_np = mat_a.dot(mat_b);
-        benchmark_sink += res_np;
-        double time_np = std::chrono::duration<double, std::milli>(clock_type::now() - start).count();
+        double res_np = 0.0;
+        double time_np = best_of([&] {
+            res_np = mat_a.dot(mat_b);
+            benchmark_sink += res_np;
+        });
         if(res_naive != res_np) std::cerr << "Warn!\n";
 
         std::cout << "[3] Dot Product / Reduction (N = 50,000,000)\n";
