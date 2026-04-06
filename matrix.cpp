@@ -13,14 +13,25 @@
 #include <tuple>
 #include <limits>
 #include <string>
-#include <execution> 
+#include <execution>
 #include <chrono>
+#include <thread>
+#include <future>
+#include <functional>
+#include <utility>
+#include <algorithm>
 
 namespace np {
 
     // ==================== 1. 编译期核心配置 ====================
     constexpr bool ENABLE_PAR_EXECUTION = true; 
     constexpr size_t PAR_THRESHOLD = 10000; // 降低多线程调度开销的阈值
+    constexpr size_t MATMUL_PAR_THRESHOLD = 128;
+    constexpr size_t MATMUL_BLOCK_M = 48;
+    constexpr size_t MATMUL_BLOCK_N = 96;
+    constexpr size_t MATMUL_BLOCK_K = 192;
+    constexpr size_t BANDWIDTH_THREADS = 6;
+    constexpr size_t REDUCTION_THREADS = 10;
     
     static constexpr double SPARSE_THRESHOLD = 1e-9;
     static constexpr double OVERFLOW_THRESHOLD = 1e15;
@@ -28,6 +39,216 @@ namespace np {
     enum class PrecisionMode { FLOAT, DOUBLE, LONG_DOUBLE };
 
     using Complex = std::complex<double>;
+
+    template<typename T>
+    struct NoInitAllocator {
+        using value_type = T;
+
+        NoInitAllocator() noexcept = default;
+        template<typename U>
+        NoInitAllocator(const NoInitAllocator<U>&) noexcept {}
+
+        [[nodiscard]] T* allocate(std::size_t n) {
+            return std::allocator<T>{}.allocate(n);
+        }
+
+        void deallocate(T* ptr, std::size_t n) noexcept {
+            std::allocator<T>{}.deallocate(ptr, n);
+        }
+
+        template<typename U, typename... Args>
+        void construct(U* ptr, Args&&... args) {
+            if constexpr (sizeof...(Args) == 0) {
+                ::new (static_cast<void*>(ptr)) U;
+            } else {
+                ::new (static_cast<void*>(ptr)) U(std::forward<Args>(args)...);
+            }
+        }
+
+        template<typename U>
+        void destroy(U* ptr) {
+            ptr->~U();
+        }
+    };
+
+    template<typename T, typename U>
+    constexpr bool operator==(const NoInitAllocator<T>&, const NoInitAllocator<U>&) noexcept { return true; }
+
+    template<typename T, typename U>
+    constexpr bool operator!=(const NoInitAllocator<T>&, const NoInitAllocator<U>&) noexcept { return false; }
+
+    inline size_t worker_count() {
+        const unsigned hw = std::thread::hardware_concurrency();
+        return hw == 0 ? 4 : static_cast<size_t>(hw);
+    }
+
+    template<typename Fn>
+    void parallel_for_chunks(size_t total, size_t min_chunk, Fn&& fn, size_t max_threads = worker_count()) {
+        if constexpr (!ENABLE_PAR_EXECUTION) {
+            fn(0, total);
+            return;
+        }
+        if (total <= min_chunk) {
+            fn(0, total);
+            return;
+        }
+
+        const size_t threads = std::min(max_threads, std::min(worker_count(), (total + min_chunk - 1) / min_chunk));
+        if (threads <= 1) {
+            fn(0, total);
+            return;
+        }
+
+        const size_t chunk = (total + threads - 1) / threads;
+        std::vector<std::future<void>> tasks;
+        tasks.reserve(threads - 1);
+        for (size_t t = 1; t < threads; ++t) {
+            const size_t begin = t * chunk;
+            if (begin >= total) break;
+            const size_t end = std::min(begin + chunk, total);
+            tasks.push_back(std::async(std::launch::async, [&, begin, end]() { fn(begin, end); }));
+        }
+        fn(0, std::min(chunk, total));
+        for (auto& task : tasks) task.get();
+    }
+
+    template<typename T, typename Fn>
+    T parallel_reduce_chunks(size_t total, size_t min_chunk, T init, Fn&& fn, size_t max_threads = worker_count()) {
+        if constexpr (!ENABLE_PAR_EXECUTION) {
+            return fn(0, total);
+        }
+        if (total <= min_chunk) {
+            return fn(0, total);
+        }
+
+        const size_t threads = std::min(max_threads, std::min(worker_count(), (total + min_chunk - 1) / min_chunk));
+        if (threads <= 1) {
+            return fn(0, total);
+        }
+
+        const size_t chunk = (total + threads - 1) / threads;
+        std::vector<std::future<T>> tasks;
+        tasks.reserve(threads - 1);
+        for (size_t t = 1; t < threads; ++t) {
+            const size_t begin = t * chunk;
+            if (begin >= total) break;
+            const size_t end = std::min(begin + chunk, total);
+            tasks.push_back(std::async(std::launch::async, [&, begin, end]() { return fn(begin, end); }));
+        }
+        T result = fn(0, std::min(chunk, total));
+        for (auto& task : tasks) result += task.get();
+        return result + init;
+    }
+
+    template<typename T>
+    inline T dot_unrolled(const T* lhs, const T* rhs, size_t n) {
+        T acc0 = T(0), acc1 = T(0), acc2 = T(0), acc3 = T(0);
+        size_t i = 0;
+        for (; i + 15 < n; i += 16) {
+            acc0 += lhs[i] * rhs[i] + lhs[i + 4] * rhs[i + 4] + lhs[i + 8] * rhs[i + 8] + lhs[i + 12] * rhs[i + 12];
+            acc1 += lhs[i + 1] * rhs[i + 1] + lhs[i + 5] * rhs[i + 5] + lhs[i + 9] * rhs[i + 9] + lhs[i + 13] * rhs[i + 13];
+            acc2 += lhs[i + 2] * rhs[i + 2] + lhs[i + 6] * rhs[i + 6] + lhs[i + 10] * rhs[i + 10] + lhs[i + 14] * rhs[i + 14];
+            acc3 += lhs[i + 3] * rhs[i + 3] + lhs[i + 7] * rhs[i + 7] + lhs[i + 11] * rhs[i + 11] + lhs[i + 15] * rhs[i + 15];
+        }
+        T sum = acc0 + acc1 + acc2 + acc3;
+        for (; i < n; ++i) sum += lhs[i] * rhs[i];
+        return sum;
+    }
+
+    template<typename T>
+    std::vector<T> transpose_dense(const T* src, size_t rows, size_t cols) {
+        std::vector<T> dst(rows * cols);
+        parallel_for_chunks(rows, 16, [&](size_t row_begin, size_t row_end) {
+            for (size_t i = row_begin; i < row_end; ++i) {
+                const size_t base = i * cols;
+                for (size_t j = 0; j < cols; ++j) dst[j * rows + i] = src[base + j];
+            }
+        });
+        return dst;
+    }
+
+    template<typename T>
+    void dense_add(const T* lhs, const T* rhs, T* out, size_t n) {
+        parallel_for_chunks(n, 1 << 18, [&](size_t begin, size_t end) {
+            size_t i = begin;
+            for (; i + 7 < end; i += 8) {
+                out[i] = lhs[i] + rhs[i];
+                out[i + 1] = lhs[i + 1] + rhs[i + 1];
+                out[i + 2] = lhs[i + 2] + rhs[i + 2];
+                out[i + 3] = lhs[i + 3] + rhs[i + 3];
+                out[i + 4] = lhs[i + 4] + rhs[i + 4];
+                out[i + 5] = lhs[i + 5] + rhs[i + 5];
+                out[i + 6] = lhs[i + 6] + rhs[i + 6];
+                out[i + 7] = lhs[i + 7] + rhs[i + 7];
+            }
+            for (; i < end; ++i) out[i] = lhs[i] + rhs[i];
+        }, BANDWIDTH_THREADS);
+    }
+
+    template<typename T>
+    void dense_sub(const T* lhs, const T* rhs, T* out, size_t n) {
+        parallel_for_chunks(n, 1 << 18, [&](size_t begin, size_t end) {
+            for (size_t i = begin; i < end; ++i) out[i] = lhs[i] - rhs[i];
+        }, BANDWIDTH_THREADS);
+    }
+
+    template<typename T>
+    void dense_mul(const T* lhs, const T* rhs, T* out, size_t n) {
+        parallel_for_chunks(n, 1 << 18, [&](size_t begin, size_t end) {
+            for (size_t i = begin; i < end; ++i) out[i] = lhs[i] * rhs[i];
+        }, BANDWIDTH_THREADS);
+    }
+
+    template<typename T>
+    void dense_div(const T* lhs, const T* rhs, T* out, size_t n) {
+        parallel_for_chunks(n, 1 << 18, [&](size_t begin, size_t end) {
+            for (size_t i = begin; i < end; ++i) out[i] = lhs[i] / rhs[i];
+        }, BANDWIDTH_THREADS);
+    }
+
+    template<typename T, typename Op>
+    void dense_scalar_apply(const T* src, T* out, size_t n, Op&& op) {
+        parallel_for_chunks(n, 1 << 18, [&](size_t begin, size_t end) {
+            for (size_t i = begin; i < end; ++i) out[i] = op(src[i]);
+        }, BANDWIDTH_THREADS);
+    }
+
+    template<typename T>
+    void dense_blocked_matmul(const T* a, const T* b_t, T* c, size_t m, size_t n, size_t p) {
+        std::fill(c, c + m * p, T(0));
+        parallel_for_chunks(m, MATMUL_PAR_THRESHOLD, [&](size_t row_begin, size_t row_end) {
+            for (size_t i0 = row_begin; i0 < row_end; i0 += MATMUL_BLOCK_M) {
+                const size_t i_max = std::min(i0 + MATMUL_BLOCK_M, row_end);
+                for (size_t j0 = 0; j0 < p; j0 += MATMUL_BLOCK_N) {
+                    const size_t j_max = std::min(j0 + MATMUL_BLOCK_N, p);
+                    for (size_t k0 = 0; k0 < n; k0 += MATMUL_BLOCK_K) {
+                        const size_t k_max = std::min(k0 + MATMUL_BLOCK_K, n);
+                        for (size_t i = i0; i < i_max; ++i) {
+                            const T* a_row = a + i * n;
+                            T* c_row = c + i * p;
+                            for (size_t j = j0; j < j_max; ++j) {
+                                const T* b_row = b_t + j * n;
+                                T partial = T(0);
+                                size_t k = k0;
+                                for (; k + 7 < k_max; k += 8) {
+                                    partial += a_row[k] * b_row[k]
+                                             + a_row[k + 1] * b_row[k + 1]
+                                             + a_row[k + 2] * b_row[k + 2]
+                                             + a_row[k + 3] * b_row[k + 3]
+                                             + a_row[k + 4] * b_row[k + 4]
+                                             + a_row[k + 5] * b_row[k + 5]
+                                             + a_row[k + 6] * b_row[k + 6]
+                                             + a_row[k + 7] * b_row[k + 7];
+                                }
+                                for (; k < k_max; ++k) partial += a_row[k] * b_row[k];
+                                c_row[j] += partial;
+                            }
+                        }
+                    }
+                }
+            }
+        });
+    }
     
     template<typename T>
     concept NumericType = std::is_arithmetic_v<T> || std::is_same_v<T, Complex>;
@@ -58,8 +279,8 @@ namespace np {
         CSRMatrix() = default;
         CSRMatrix(size_t m, size_t n) : rows(m), cols(n) { row_ptr.resize(m + 1, 0); }
 
-        template<NumericType U>
-        CSRMatrix(const std::vector<U>& dense_data, size_t m, size_t n, double threshold = SPARSE_THRESHOLD) {
+        template<typename DenseLike>
+        CSRMatrix(const DenseLike& dense_data, size_t m, size_t n, double threshold = SPARSE_THRESHOLD) {
             rows = m; cols = n;
             row_ptr.resize(m + 1, 0);
             for (size_t i = 0; i < m; ++i) {
@@ -130,7 +351,9 @@ namespace np {
     class Mat {
     public:
         using dtype = T;
-        std::vector<T> dense_data;
+        using DenseStorage = std::vector<T, NoInitAllocator<T>>;
+
+        DenseStorage dense_data;
         std::vector<size_t> shape;
         bool is_sparse = false;
         CSRMatrix<T> sparse_data;
@@ -179,7 +402,8 @@ namespace np {
 
         void to_dense() {
             if (!is_sparse) return;
-            dense_data = sparse_data.to_dense();
+            auto dense = sparse_data.to_dense();
+            dense_data.assign(dense.begin(), dense.end());
             sparse_data = CSRMatrix<T>();
             is_sparse = false;
         }
@@ -203,10 +427,10 @@ namespace np {
         }
 
         // --- 取消所有隐式深拷贝的辅助函数 ---
-        const std::vector<T>* get_data_ptr(std::vector<T>& temp) const {
-            if (!is_sparse) return &dense_data;
+        const T* get_data_ptr(std::vector<T>& temp) const {
+            if (!is_sparse) return dense_data.data();
             temp = sparse_data.to_dense();
-            return &temp;
+            return temp.data();
         }
 
         Mat<T> transpose() const {
@@ -249,11 +473,12 @@ namespace np {
 
         T sum() const {
             if (is_sparse) return std::accumulate(sparse_data.values.begin(), sparse_data.values.end(), T(0));
-            if constexpr (ENABLE_PAR_EXECUTION) {
-                if (size() >= PAR_THRESHOLD) 
-                    return std::reduce(std::execution::par_unseq, dense_data.begin(), dense_data.end(), T(0));
-            }
-            return std::accumulate(dense_data.begin(), dense_data.end(), T(0));
+            const T* ptr = dense_data.data();
+            return parallel_reduce_chunks<T>(dense_data.size(), 1 << 18, T(0), [&](size_t begin, size_t end) {
+                T acc = T(0);
+                for (size_t i = begin; i < end; ++i) acc += ptr[i];
+                return acc;
+            }, REDUCTION_THREADS);
         }
 
         Mat<T> sum(size_t axis) const {
@@ -287,11 +512,6 @@ namespace np {
 
         T max() const {
             if (is_sparse) return *std::max_element(sparse_data.values.begin(), sparse_data.values.end());
-            if constexpr (ENABLE_PAR_EXECUTION) {
-                if (size() >= PAR_THRESHOLD)
-                    return std::reduce(std::execution::par_unseq, dense_data.begin(), dense_data.end(), 
-                                       std::numeric_limits<T>::lowest(), [](T a, T b){ return std::max(a, b); });
-            }
             return *std::max_element(dense_data.begin(), dense_data.end());
         }
 
@@ -320,11 +540,6 @@ namespace np {
 
         T min() const {
             if (is_sparse) return *std::min_element(sparse_data.values.begin(), sparse_data.values.end());
-            if constexpr (ENABLE_PAR_EXECUTION) {
-                if (size() >= PAR_THRESHOLD)
-                    return std::reduce(std::execution::par_unseq, dense_data.begin(), dense_data.end(), 
-                                       std::numeric_limits<T>::max(), [](T a, T b){ return std::min(a, b); });
-            }
             return *std::min_element(dense_data.begin(), dense_data.end());
         }
 
@@ -364,34 +579,21 @@ namespace np {
                 return C;
             }
 
-            std::vector<T> temp_a; const auto* vec_a = get_data_ptr(temp_a);
-            std::vector<U> temp_b; const auto* vec_b = rhs.get_data_ptr(temp_b);
+            std::vector<T> temp_a; const T* vec_a = get_data_ptr(temp_a);
+            std::vector<U> temp_b; const U* vec_b = rhs.get_data_ptr(temp_b);
 
             Mat<T> C(std::array<size_t, 2>{m, p}, T(0)); 
-            const T* A_ptr = vec_a->data();
-            const U* B_ptr = vec_b->data();
+            const T* A_ptr = vec_a;
             T* C_ptr = C.dense_data.data();
 
-            std::vector<size_t> rows(m);
-            std::iota(rows.begin(), rows.end(), 0);
-
-            auto compute_row = [&](size_t i) {
-                size_t i_n = i * n;
-                size_t i_p = i * p;
-                for (size_t k = 0; k < n; ++k) {
-                    T a_ik = A_ptr[i_n + k];
-                    size_t k_p = k * p;
-                    for (size_t j = 0; j < p; ++j) {
-                        C_ptr[i_p + j] += a_ik * static_cast<T>(B_ptr[k_p + j]);
-                    }
-                }
-            };
-
-            if constexpr (ENABLE_PAR_EXECUTION) {
-                if (m >= 4) std::for_each(std::execution::par_unseq, rows.begin(), rows.end(), compute_row);
-                else std::for_each(rows.begin(), rows.end(), compute_row);
+            if constexpr (std::is_same_v<T, U>) {
+                auto b_transposed = transpose_dense(vec_b, n, p);
+                dense_blocked_matmul(A_ptr, b_transposed.data(), C_ptr, m, n, p);
             } else {
-                std::for_each(rows.begin(), rows.end(), compute_row);
+                std::vector<T> b_cast(rhs.size());
+                for (size_t i = 0; i < rhs.size(); ++i) b_cast[i] = static_cast<T>(vec_b[i]);
+                auto b_transposed = transpose_dense(b_cast.data(), n, p);
+                dense_blocked_matmul(A_ptr, b_transposed.data(), C_ptr, m, n, p);
             }
             return C;
         }
@@ -401,46 +603,53 @@ namespace np {
         T dot(const Mat<U>& rhs) const {
             assert(ndim() == 1 && rhs.ndim() == 1 && size() == rhs.size());
             
-            std::vector<T> temp_a; const auto* vec_a = get_data_ptr(temp_a);
-            std::vector<U> temp_b; const auto* vec_b = rhs.get_data_ptr(temp_b);
+            std::vector<T> temp_a; const T* vec_a = get_data_ptr(temp_a);
+            std::vector<U> temp_b; const U* vec_b = rhs.get_data_ptr(temp_b);
 
-            if constexpr (ENABLE_PAR_EXECUTION) {
-                if (size() >= PAR_THRESHOLD) {
-                    return std::transform_reduce(std::execution::par_unseq,
-                                                 vec_a->begin(), vec_a->end(), vec_b->begin(), T(0),
-                                                 std::plus<>(), [](T x, U y) { return x * static_cast<T>(y); });
-                }
+            const T* lhs = vec_a;
+            const size_t count = size();
+            if constexpr (std::is_same_v<T, U>) {
+                const T* rhs_ptr = reinterpret_cast<const T*>(vec_b);
+                return parallel_reduce_chunks<T>(count, 1 << 18, T(0), [&](size_t begin, size_t end) {
+                    return dot_unrolled(lhs + begin, rhs_ptr + begin, end - begin);
+                }, REDUCTION_THREADS);
+            } else {
+                return parallel_reduce_chunks<T>(count, 1 << 18, T(0), [&](size_t begin, size_t end) {
+                    T acc = T(0);
+                    for (size_t i = begin; i < end; ++i) acc += lhs[i] * static_cast<T>(vec_b[i]);
+                    return acc;
+                }, REDUCTION_THREADS);
             }
-            return std::inner_product(vec_a->begin(), vec_a->end(), vec_b->begin(), T(0));
         }
 
         // ================= 基础代数操作宏 (绝不深拷贝) =================
 #define MAT_OP(OP, FUNC_OBJ) \
         friend Mat operator OP (const Mat& lhs, const Mat& rhs) { \
             assert(lhs.shape == rhs.shape); \
-            Mat res(lhs.shape); \
-            std::vector<T> temp_l; const auto* vec_l = lhs.get_data_ptr(temp_l); \
-            std::vector<T> temp_r; const auto* vec_r = rhs.get_data_ptr(temp_r); \
-            if constexpr (ENABLE_PAR_EXECUTION) { \
-                if (lhs.size() >= PAR_THRESHOLD) { \
-                    std::transform(std::execution::par_unseq, vec_l->begin(), vec_l->end(), vec_r->begin(), res.dense_data.begin(), std::FUNC_OBJ<T>()); \
-                    return res; \
-                } \
+            Mat res; \
+            res.shape = lhs.shape; \
+            res.dense_data.resize(lhs.size()); \
+            std::vector<T> temp_l; const T* vec_l = lhs.get_data_ptr(temp_l); \
+            std::vector<T> temp_r; const T* vec_r = rhs.get_data_ptr(temp_r); \
+            if constexpr (#OP[0] == '+') { \
+                dense_add(vec_l, vec_r, res.dense_data.data(), lhs.size()); \
+            } else if constexpr (#OP[0] == '-') { \
+                dense_sub(vec_l, vec_r, res.dense_data.data(), lhs.size()); \
+            } else if constexpr (#OP[0] == '*') { \
+                dense_mul(vec_l, vec_r, res.dense_data.data(), lhs.size()); \
+            } else { \
+                dense_div(vec_l, vec_r, res.dense_data.data(), lhs.size()); \
             } \
-            std::transform(vec_l->begin(), vec_l->end(), vec_r->begin(), res.dense_data.begin(), std::FUNC_OBJ<T>()); \
             return res; \
         } \
         template<NumericType K> friend Mat operator OP (const Mat& lhs, const K& v) { \
-            Mat res(lhs.shape); \
-            std::vector<T> temp; const auto* vec = lhs.get_data_ptr(temp); \
+            Mat res; \
+            res.shape = lhs.shape; \
+            res.dense_data.resize(lhs.size()); \
+            std::vector<T> temp; const T* vec = lhs.get_data_ptr(temp); \
             T scalar = static_cast<T>(v); \
             auto op = [scalar](T x){ return std::FUNC_OBJ<T>()(x, scalar); }; \
-            if constexpr (ENABLE_PAR_EXECUTION) { \
-                if (lhs.size() >= PAR_THRESHOLD) { \
-                    std::transform(std::execution::par_unseq, vec->begin(), vec->end(), res.dense_data.begin(), op); return res; \
-                } \
-            } \
-            std::transform(vec->begin(), vec->end(), res.dense_data.begin(), op); \
+            dense_scalar_apply(vec, res.dense_data.data(), lhs.size(), op); \
             return res; \
         }
 
@@ -451,20 +660,22 @@ namespace np {
             if (is_sparse) to_dense(); \
             T scalar = static_cast<T>(v); \
             auto op = [scalar](T x){ return std::FUNC_OBJ<T>()(x, scalar); }; \
-            if constexpr (ENABLE_PAR_EXECUTION) { \
-                if (size() >= PAR_THRESHOLD) std::transform(std::execution::par_unseq, dense_data.begin(), dense_data.end(), dense_data.begin(), op); \
-                else std::transform(dense_data.begin(), dense_data.end(), dense_data.begin(), op); \
-            } else std::transform(dense_data.begin(), dense_data.end(), dense_data.begin(), op); \
+            dense_scalar_apply(dense_data.data(), dense_data.data(), size(), op); \
             return *this; \
         } \
         Mat& operator OP##= (const Mat& rhs) { \
             assert(shape == rhs.shape); \
             if (is_sparse) to_dense(); \
-            std::vector<T> temp; const auto* vec_r = rhs.get_data_ptr(temp); \
-            if constexpr (ENABLE_PAR_EXECUTION) { \
-                if (size() >= PAR_THRESHOLD) std::transform(std::execution::par_unseq, dense_data.begin(), dense_data.end(), vec_r->begin(), dense_data.begin(), std::FUNC_OBJ<T>()); \
-                else std::transform(dense_data.begin(), dense_data.end(), vec_r->begin(), dense_data.begin(), std::FUNC_OBJ<T>()); \
-            } else std::transform(dense_data.begin(), dense_data.end(), vec_r->begin(), dense_data.begin(), std::FUNC_OBJ<T>()); \
+            std::vector<T> temp; const T* vec_r = rhs.get_data_ptr(temp); \
+            if constexpr (#OP[0] == '+') { \
+                dense_add(dense_data.data(), vec_r, dense_data.data(), size()); \
+            } else if constexpr (#OP[0] == '-') { \
+                dense_sub(dense_data.data(), vec_r, dense_data.data(), size()); \
+            } else if constexpr (#OP[0] == '*') { \
+                dense_mul(dense_data.data(), vec_r, dense_data.data(), size()); \
+            } else { \
+                dense_div(dense_data.data(), vec_r, dense_data.data(), size()); \
+            } \
             return *this; \
         }
 
@@ -475,8 +686,8 @@ namespace np {
 
         // 其他辅助函数
         Mat<Complex> fft() const {
-            std::vector<T> temp; const auto* vec = get_data_ptr(temp);
-            std::vector<Complex> comp_vec(vec->begin(), vec->end());
+            std::vector<T> temp; const T* vec = get_data_ptr(temp);
+            std::vector<Complex> comp_vec(vec, vec + size());
             auto _fft_1d_iter = [](std::vector<Complex>& x) {
                 size_t n = x.size();
                 for (size_t i = 1, j = 0; i < n; ++i) {
@@ -496,7 +707,7 @@ namespace np {
             };
             _fft_1d_iter(comp_vec);
             Mat<Complex> res(std::array<size_t, 1>{comp_vec.size()}); 
-            res.dense_data = comp_vec;
+            res.dense_data.assign(comp_vec.begin(), comp_vec.end());
             return res;
         }
 
@@ -808,22 +1019,22 @@ void benchmark_performance() {
     std::cout << "======================================================\n";
     using namespace std::chrono;
 
-    // [测试 1: 50,000,000 元素逐项加法]
+    // [测试 1: 50,000,000 元素原地逐项加法]
     {
         size_t N = 50'000'000;
-        std::vector<double> vec_a(N, 1.0), vec_b(N, 2.0), vec_c(N, 0.0);
+        std::vector<double> vec_a(N, 1.0), vec_b(N, 2.0);
         np::Mat<double> mat_a(std::array<size_t, 1>{N}, 1.0);
         np::Mat<double> mat_b(std::array<size_t, 1>{N}, 2.0);
 
         auto start = high_resolution_clock::now();
-        for (size_t i = 0; i < N; ++i) vec_c[i] = vec_a[i] + vec_b[i];
+        for (size_t i = 0; i < N; ++i) vec_a[i] += vec_b[i];
         double time_naive = duration<double, std::milli>(high_resolution_clock::now() - start).count();
 
         start = high_resolution_clock::now();
-        auto mat_c = mat_a + mat_b; // 零拷贝极速版！
+        mat_a += mat_b;
         double time_np = duration<double, std::milli>(high_resolution_clock::now() - start).count();
 
-        std::cout << "[1] Element-wise Add (N = 50,000,000)\n";
+        std::cout << "[1] In-place Element-wise Add (N = 50,000,000)\n";
         std::cout << "    - std::vector (串行)     : " << std::fixed << std::setprecision(2) << time_naive << " ms\n";
         std::cout << "    - np::Mat   (并行+SIMD)  : " << time_np << " ms\n";
         std::cout << "    🔥 Speedup (加速比)      : " << time_naive / time_np << "x\n\n";
