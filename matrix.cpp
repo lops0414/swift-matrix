@@ -25,6 +25,16 @@
 #include <fstream>
 #include <mutex>
 #include <atomic>
+#include <cstdint>
+#include <memory_resource>
+
+#if defined(__x86_64__) || defined(_M_X64) || defined(__i386) || defined(_M_IX86)
+#include <immintrin.h>
+#endif
+
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+#include <arm_neon.h>
+#endif
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -41,6 +51,17 @@ namespace np {
         inline constexpr bool enable_par_execution = true;
         inline constexpr size_t par_threshold = 10000;
         inline constexpr size_t matmul_par_threshold = 128;
+        inline std::pmr::memory_resource*& matrix_memory_resource_slot() {
+            static std::pmr::unsynchronized_pool_resource pool_resource;
+            static std::pmr::memory_resource* resource = &pool_resource;
+            return resource;
+        }
+        inline std::pmr::memory_resource* matrix_memory_resource() {
+            return matrix_memory_resource_slot();
+        }
+        inline void set_matrix_memory_resource(std::pmr::memory_resource* resource) {
+            matrix_memory_resource_slot() = resource == nullptr ? std::pmr::get_default_resource() : resource;
+        }
         inline const size_t bandwidth_threads = [] {
             const size_t hw = std::max<size_t>(std::thread::hardware_concurrency(), 4);
             return std::clamp(hw / 2, size_t(6), size_t(12));
@@ -434,17 +455,29 @@ namespace np {
         template<typename T>
         struct NoInitAllocator {
             using value_type = T;
+            using propagate_on_container_move_assignment = std::true_type;
+            using is_always_equal = std::false_type;
+
+            std::pmr::memory_resource* resource = np::config::matrix_memory_resource();
 
             NoInitAllocator() noexcept = default;
+            explicit NoInitAllocator(std::pmr::memory_resource* memory_resource) noexcept
+                : resource(memory_resource == nullptr ? std::pmr::get_default_resource() : memory_resource) {}
+
             template<typename U>
-            NoInitAllocator(const NoInitAllocator<U>&) noexcept {}
+            NoInitAllocator(const NoInitAllocator<U>& other) noexcept : resource(other.resource) {}
+
+            template<typename U>
+            struct rebind {
+                using other = NoInitAllocator<U>;
+            };
 
             [[nodiscard]] T* allocate(std::size_t n) {
-                return std::allocator<T>{}.allocate(n);
+                return static_cast<T*>(resource->allocate(n * sizeof(T), alignof(T)));
             }
 
             void deallocate(T* ptr, std::size_t n) noexcept {
-                std::allocator<T>{}.deallocate(ptr, n);
+                resource->deallocate(ptr, n * sizeof(T), alignof(T));
             }
 
             template<typename U, typename... Args>
@@ -459,6 +492,16 @@ namespace np {
             template<typename U>
             void destroy(U* ptr) {
                 ptr->~U();
+            }
+
+            template<typename U>
+            bool operator==(const NoInitAllocator<U>& other) const noexcept {
+                return resource->is_equal(*other.resource);
+            }
+
+            template<typename U>
+            bool operator!=(const NoInitAllocator<U>& other) const noexcept {
+                return !(*this == other);
             }
         };
 
@@ -582,14 +625,391 @@ namespace np {
     concept NumericType = std::is_arithmetic_v<T> || std::is_same_v<T, Complex>;
 
     template<typename T, typename U>
-    constexpr bool operator==(const NoInitAllocator<T>&, const NoInitAllocator<U>&) noexcept { return true; }
+    bool operator==(const NoInitAllocator<T>& lhs, const NoInitAllocator<U>& rhs) noexcept { return lhs.resource->is_equal(*rhs.resource); }
 
     template<typename T, typename U>
-    constexpr bool operator!=(const NoInitAllocator<T>&, const NoInitAllocator<U>&) noexcept { return false; }
+    bool operator!=(const NoInitAllocator<T>& lhs, const NoInitAllocator<U>& rhs) noexcept { return !(lhs == rhs); }
 
     inline size_t worker_count() {
         const unsigned hw = std::thread::hardware_concurrency();
         return hw == 0 ? 4 : static_cast<size_t>(hw);
+    }
+
+    // ==================== 4. SIMD 工具与跨平台 Fallback ====================
+    template<NumericType T>
+    struct simd_traits {
+        using vec_t = T;
+        static constexpr size_t vec_size = 1;
+
+        static vec_t loadu(const T* ptr) { return *ptr; }
+        static void storeu(T* ptr, vec_t value) { *ptr = value; }
+        static vec_t add(vec_t lhs, vec_t rhs) { return lhs + rhs; }
+        static vec_t sub(vec_t lhs, vec_t rhs) { return lhs - rhs; }
+        static vec_t mul(vec_t lhs, vec_t rhs) { return lhs * rhs; }
+        static vec_t div(vec_t lhs, vec_t rhs) { return lhs / rhs; }
+        static vec_t set1(T value) { return value; }
+        static vec_t zero() { return T(0); }
+        static vec_t fmadd(vec_t lhs, vec_t rhs, vec_t acc) { return add(acc, mul(lhs, rhs)); }
+        static T first(vec_t value) { return value; }
+        static T reduce_add(vec_t value) { return value; }
+    };
+
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+    template<>
+    struct simd_traits<float> {
+        using vec_t = float32x4_t;
+        static constexpr size_t vec_size = 4;
+
+        static vec_t loadu(const float* ptr) { return vld1q_f32(ptr); }
+        static void storeu(float* ptr, vec_t value) { vst1q_f32(ptr, value); }
+        static vec_t add(vec_t lhs, vec_t rhs) { return vaddq_f32(lhs, rhs); }
+        static vec_t sub(vec_t lhs, vec_t rhs) { return vsubq_f32(lhs, rhs); }
+        static vec_t mul(vec_t lhs, vec_t rhs) { return vmulq_f32(lhs, rhs); }
+        static vec_t div(vec_t lhs, vec_t rhs) {
+#if defined(__aarch64__)
+            return vdivq_f32(lhs, rhs);
+#else
+            alignas(16) float lhs_lanes[vec_size];
+            alignas(16) float rhs_lanes[vec_size];
+            storeu(lhs_lanes, lhs);
+            storeu(rhs_lanes, rhs);
+            for (size_t i = 0; i < vec_size; ++i) lhs_lanes[i] /= rhs_lanes[i];
+            return loadu(lhs_lanes);
+#endif
+        }
+        static vec_t set1(float value) { return vdupq_n_f32(value); }
+        static vec_t zero() { return vdupq_n_f32(0.0f); }
+        static vec_t fmadd(vec_t lhs, vec_t rhs, vec_t acc) {
+#if defined(__aarch64__)
+            return vfmaq_f32(acc, lhs, rhs);
+#else
+            return vaddq_f32(acc, vmulq_f32(lhs, rhs));
+#endif
+        }
+        static float first(vec_t value) {
+            alignas(16) float lanes[vec_size];
+            storeu(lanes, value);
+            return lanes[0];
+        }
+        static float reduce_add(vec_t value) {
+#if defined(__aarch64__)
+            return vaddvq_f32(value);
+#else
+            alignas(16) float lanes[vec_size];
+            storeu(lanes, value);
+            return lanes[0] + lanes[1] + lanes[2] + lanes[3];
+#endif
+        }
+    };
+
+#if defined(__aarch64__)
+    template<>
+    struct simd_traits<double> {
+        using vec_t = float64x2_t;
+        static constexpr size_t vec_size = 2;
+
+        static vec_t loadu(const double* ptr) { return vld1q_f64(ptr); }
+        static void storeu(double* ptr, vec_t value) { vst1q_f64(ptr, value); }
+        static vec_t add(vec_t lhs, vec_t rhs) { return vaddq_f64(lhs, rhs); }
+        static vec_t sub(vec_t lhs, vec_t rhs) { return vsubq_f64(lhs, rhs); }
+        static vec_t mul(vec_t lhs, vec_t rhs) { return vmulq_f64(lhs, rhs); }
+        static vec_t div(vec_t lhs, vec_t rhs) { return vdivq_f64(lhs, rhs); }
+        static vec_t set1(double value) { return vdupq_n_f64(value); }
+        static vec_t zero() { return vdupq_n_f64(0.0); }
+        static vec_t fmadd(vec_t lhs, vec_t rhs, vec_t acc) { return vfmaq_f64(acc, lhs, rhs); }
+        static double first(vec_t value) {
+            alignas(16) double lanes[vec_size];
+            storeu(lanes, value);
+            return lanes[0];
+        }
+        static double reduce_add(vec_t value) {
+            return vaddvq_f64(value);
+        }
+    };
+#endif
+#elif defined(__AVX512F__)
+    template<>
+    struct simd_traits<float> {
+        using vec_t = __m512;
+        static constexpr size_t vec_size = 16;
+
+        static vec_t loadu(const float* ptr) { return _mm512_loadu_ps(ptr); }
+        static void storeu(float* ptr, vec_t value) { _mm512_storeu_ps(ptr, value); }
+        static vec_t add(vec_t lhs, vec_t rhs) { return _mm512_add_ps(lhs, rhs); }
+        static vec_t sub(vec_t lhs, vec_t rhs) { return _mm512_sub_ps(lhs, rhs); }
+        static vec_t mul(vec_t lhs, vec_t rhs) { return _mm512_mul_ps(lhs, rhs); }
+        static vec_t div(vec_t lhs, vec_t rhs) { return _mm512_div_ps(lhs, rhs); }
+        static vec_t set1(float value) { return _mm512_set1_ps(value); }
+        static vec_t zero() { return _mm512_setzero_ps(); }
+        static vec_t fmadd(vec_t lhs, vec_t rhs, vec_t acc) { return add(acc, mul(lhs, rhs)); }
+        static float first(vec_t value) {
+            alignas(64) float lanes[vec_size];
+            storeu(lanes, value);
+            return lanes[0];
+        }
+        static float reduce_add(vec_t value) {
+            alignas(64) float lanes[vec_size];
+            storeu(lanes, value);
+            float sum = 0.0f;
+            for (float lane : lanes) sum += lane;
+            return sum;
+        }
+    };
+
+    template<>
+    struct simd_traits<double> {
+        using vec_t = __m512d;
+        static constexpr size_t vec_size = 8;
+
+        static vec_t loadu(const double* ptr) { return _mm512_loadu_pd(ptr); }
+        static void storeu(double* ptr, vec_t value) { _mm512_storeu_pd(ptr, value); }
+        static vec_t add(vec_t lhs, vec_t rhs) { return _mm512_add_pd(lhs, rhs); }
+        static vec_t sub(vec_t lhs, vec_t rhs) { return _mm512_sub_pd(lhs, rhs); }
+        static vec_t mul(vec_t lhs, vec_t rhs) { return _mm512_mul_pd(lhs, rhs); }
+        static vec_t div(vec_t lhs, vec_t rhs) { return _mm512_div_pd(lhs, rhs); }
+        static vec_t set1(double value) { return _mm512_set1_pd(value); }
+        static vec_t zero() { return _mm512_setzero_pd(); }
+        static vec_t fmadd(vec_t lhs, vec_t rhs, vec_t acc) { return add(acc, mul(lhs, rhs)); }
+        static double first(vec_t value) {
+            alignas(64) double lanes[vec_size];
+            storeu(lanes, value);
+            return lanes[0];
+        }
+        static double reduce_add(vec_t value) {
+            alignas(64) double lanes[vec_size];
+            storeu(lanes, value);
+            double sum = 0.0;
+            for (double lane : lanes) sum += lane;
+            return sum;
+        }
+    };
+#elif defined(__AVX2__) || defined(__AVX__)
+    template<>
+    struct simd_traits<float> {
+        using vec_t = __m256;
+        static constexpr size_t vec_size = 8;
+
+        static vec_t loadu(const float* ptr) { return _mm256_loadu_ps(ptr); }
+        static void storeu(float* ptr, vec_t value) { _mm256_storeu_ps(ptr, value); }
+        static vec_t add(vec_t lhs, vec_t rhs) { return _mm256_add_ps(lhs, rhs); }
+        static vec_t sub(vec_t lhs, vec_t rhs) { return _mm256_sub_ps(lhs, rhs); }
+        static vec_t mul(vec_t lhs, vec_t rhs) { return _mm256_mul_ps(lhs, rhs); }
+        static vec_t div(vec_t lhs, vec_t rhs) { return _mm256_div_ps(lhs, rhs); }
+        static vec_t set1(float value) { return _mm256_set1_ps(value); }
+        static vec_t zero() { return _mm256_setzero_ps(); }
+        static vec_t fmadd(vec_t lhs, vec_t rhs, vec_t acc) { return add(acc, mul(lhs, rhs)); }
+        static float first(vec_t value) {
+            alignas(32) float lanes[vec_size];
+            storeu(lanes, value);
+            return lanes[0];
+        }
+        static float reduce_add(vec_t value) {
+            alignas(32) float lanes[vec_size];
+            storeu(lanes, value);
+            float sum = 0.0f;
+            for (float lane : lanes) sum += lane;
+            return sum;
+        }
+    };
+
+    template<>
+    struct simd_traits<double> {
+        using vec_t = __m256d;
+        static constexpr size_t vec_size = 4;
+
+        static vec_t loadu(const double* ptr) { return _mm256_loadu_pd(ptr); }
+        static void storeu(double* ptr, vec_t value) { _mm256_storeu_pd(ptr, value); }
+        static vec_t add(vec_t lhs, vec_t rhs) { return _mm256_add_pd(lhs, rhs); }
+        static vec_t sub(vec_t lhs, vec_t rhs) { return _mm256_sub_pd(lhs, rhs); }
+        static vec_t mul(vec_t lhs, vec_t rhs) { return _mm256_mul_pd(lhs, rhs); }
+        static vec_t div(vec_t lhs, vec_t rhs) { return _mm256_div_pd(lhs, rhs); }
+        static vec_t set1(double value) { return _mm256_set1_pd(value); }
+        static vec_t zero() { return _mm256_setzero_pd(); }
+        static vec_t fmadd(vec_t lhs, vec_t rhs, vec_t acc) { return add(acc, mul(lhs, rhs)); }
+        static double first(vec_t value) {
+            alignas(32) double lanes[vec_size];
+            storeu(lanes, value);
+            return lanes[0];
+        }
+        static double reduce_add(vec_t value) {
+            alignas(32) double lanes[vec_size];
+            storeu(lanes, value);
+            double sum = 0.0;
+            for (double lane : lanes) sum += lane;
+            return sum;
+        }
+    };
+#elif defined(__SSE2__)
+    template<>
+    struct simd_traits<float> {
+        using vec_t = __m128;
+        static constexpr size_t vec_size = 4;
+
+        static vec_t loadu(const float* ptr) { return _mm_loadu_ps(ptr); }
+        static void storeu(float* ptr, vec_t value) { _mm_storeu_ps(ptr, value); }
+        static vec_t add(vec_t lhs, vec_t rhs) { return _mm_add_ps(lhs, rhs); }
+        static vec_t sub(vec_t lhs, vec_t rhs) { return _mm_sub_ps(lhs, rhs); }
+        static vec_t mul(vec_t lhs, vec_t rhs) { return _mm_mul_ps(lhs, rhs); }
+        static vec_t div(vec_t lhs, vec_t rhs) { return _mm_div_ps(lhs, rhs); }
+        static vec_t set1(float value) { return _mm_set1_ps(value); }
+        static vec_t zero() { return _mm_setzero_ps(); }
+        static vec_t fmadd(vec_t lhs, vec_t rhs, vec_t acc) { return add(acc, mul(lhs, rhs)); }
+        static float first(vec_t value) {
+            alignas(16) float lanes[vec_size];
+            storeu(lanes, value);
+            return lanes[0];
+        }
+        static float reduce_add(vec_t value) {
+            alignas(16) float lanes[vec_size];
+            storeu(lanes, value);
+            return lanes[0] + lanes[1] + lanes[2] + lanes[3];
+        }
+    };
+
+    template<>
+    struct simd_traits<double> {
+        using vec_t = __m128d;
+        static constexpr size_t vec_size = 2;
+
+        static vec_t loadu(const double* ptr) { return _mm_loadu_pd(ptr); }
+        static void storeu(double* ptr, vec_t value) { _mm_storeu_pd(ptr, value); }
+        static vec_t add(vec_t lhs, vec_t rhs) { return _mm_add_pd(lhs, rhs); }
+        static vec_t sub(vec_t lhs, vec_t rhs) { return _mm_sub_pd(lhs, rhs); }
+        static vec_t mul(vec_t lhs, vec_t rhs) { return _mm_mul_pd(lhs, rhs); }
+        static vec_t div(vec_t lhs, vec_t rhs) { return _mm_div_pd(lhs, rhs); }
+        static vec_t set1(double value) { return _mm_set1_pd(value); }
+        static vec_t zero() { return _mm_setzero_pd(); }
+        static vec_t fmadd(vec_t lhs, vec_t rhs, vec_t acc) { return add(acc, mul(lhs, rhs)); }
+        static double first(vec_t value) {
+            alignas(16) double lanes[vec_size];
+            storeu(lanes, value);
+            return lanes[0];
+        }
+        static double reduce_add(vec_t value) {
+            alignas(16) double lanes[vec_size];
+            storeu(lanes, value);
+            return lanes[0] + lanes[1];
+        }
+    };
+#endif
+
+    template<NumericType T, typename VecOp, typename ScalarOp>
+    void dense_binary_apply(const T* lhs, const T* rhs, T* out, size_t n, VecOp vec_op, ScalarOp scalar_op) {
+        parallel_for_chunks(n, 1 << 18, [&](size_t begin, size_t end) {
+            using traits = simd_traits<T>;
+            size_t i = begin;
+            if constexpr (traits::vec_size > 1) {
+                constexpr size_t width = traits::vec_size;
+                const size_t vector_end = begin + ((end - begin) / width) * width;
+                for (; i < vector_end; i += width) {
+                    const auto lhs_vec = traits::loadu(lhs + i);
+                    const auto rhs_vec = traits::loadu(rhs + i);
+                    traits::storeu(out + i, vec_op(lhs_vec, rhs_vec));
+                }
+            }
+            for (; i < end; ++i) out[i] = scalar_op(lhs[i], rhs[i]);
+        }, bandwidth_threads);
+    }
+
+    template<NumericType T, typename VecOp, typename ScalarOp>
+    void dense_scalar_apply_inplace(T* data, T scalar, size_t n, VecOp vec_op, ScalarOp scalar_op) {
+        parallel_for_chunks(n, 1 << 18, [&](size_t begin, size_t end) {
+            using traits = simd_traits<T>;
+            size_t i = begin;
+            if constexpr (traits::vec_size > 1) {
+                constexpr size_t width = traits::vec_size;
+                const auto scalar_vec = traits::set1(scalar);
+                const size_t vector_end = begin + ((end - begin) / width) * width;
+                for (; i < vector_end; i += width) {
+                    const auto data_vec = traits::loadu(data + i);
+                    traits::storeu(data + i, vec_op(data_vec, scalar_vec));
+                }
+            }
+            for (; i < end; ++i) data[i] = scalar_op(data[i], scalar);
+        }, bandwidth_threads);
+    }
+
+    template<NumericType T>
+    void dense_add_scalar_inplace(T* data, T scalar, size_t n) {
+        dense_scalar_apply_inplace(data, scalar, n,
+            [](auto lhs_vec, auto rhs_vec) { return simd_traits<T>::add(lhs_vec, rhs_vec); },
+            [](const T& lhs, const T& rhs) { return lhs + rhs; });
+    }
+
+    template<NumericType T>
+    void dense_sub_scalar_inplace(T* data, T scalar, size_t n) {
+        dense_scalar_apply_inplace(data, scalar, n,
+            [](auto lhs_vec, auto rhs_vec) { return simd_traits<T>::sub(lhs_vec, rhs_vec); },
+            [](const T& lhs, const T& rhs) { return lhs - rhs; });
+    }
+
+    template<NumericType T>
+    void dense_mul_scalar_inplace(T* data, T scalar, size_t n) {
+        dense_scalar_apply_inplace(data, scalar, n,
+            [](auto lhs_vec, auto rhs_vec) { return simd_traits<T>::mul(lhs_vec, rhs_vec); },
+            [](const T& lhs, const T& rhs) { return lhs * rhs; });
+    }
+
+    template<NumericType T>
+    void dense_div_scalar_inplace(T* data, T scalar, size_t n) {
+        dense_scalar_apply_inplace(data, scalar, n,
+            [](auto lhs_vec, auto rhs_vec) { return simd_traits<T>::div(lhs_vec, rhs_vec); },
+            [](const T& lhs, const T& rhs) { return lhs / rhs; });
+    }
+
+    template<NumericType T, typename VecOp, typename ScalarOp>
+    void dense_scalar_apply_out(const T* src, T scalar, T* out, size_t n, VecOp vec_op, ScalarOp scalar_op, bool scalar_left = false) {
+        parallel_for_chunks(n, 1 << 18, [&](size_t begin, size_t end) {
+            using traits = simd_traits<T>;
+            size_t i = begin;
+            if constexpr (traits::vec_size > 1) {
+                constexpr size_t width = traits::vec_size;
+                const auto scalar_vec = traits::set1(scalar);
+                const size_t vector_end = begin + ((end - begin) / width) * width;
+                for (; i < vector_end; i += width) {
+                    const auto src_vec = traits::loadu(src + i);
+                    const auto result = scalar_left ? vec_op(scalar_vec, src_vec) : vec_op(src_vec, scalar_vec);
+                    traits::storeu(out + i, result);
+                }
+            }
+            for (; i < end; ++i) out[i] = scalar_left ? scalar_op(scalar, src[i]) : scalar_op(src[i], scalar);
+        }, bandwidth_threads);
+    }
+
+    template<NumericType T> void dense_add_scalar(const T* src, T scalar, T* out, size_t n) {
+        dense_scalar_apply_out(src, scalar, out, n,
+            [](auto lhs_vec, auto rhs_vec) { return simd_traits<T>::add(lhs_vec, rhs_vec); },
+            [](const T& lhs, const T& rhs) { return lhs + rhs; });
+    }
+
+    template<NumericType T> void dense_sub_scalar(const T* src, T scalar, T* out, size_t n) {
+        dense_scalar_apply_out(src, scalar, out, n,
+            [](auto lhs_vec, auto rhs_vec) { return simd_traits<T>::sub(lhs_vec, rhs_vec); },
+            [](const T& lhs, const T& rhs) { return lhs - rhs; });
+    }
+
+    template<NumericType T> void dense_mul_scalar(const T* src, T scalar, T* out, size_t n) {
+        dense_scalar_apply_out(src, scalar, out, n,
+            [](auto lhs_vec, auto rhs_vec) { return simd_traits<T>::mul(lhs_vec, rhs_vec); },
+            [](const T& lhs, const T& rhs) { return lhs * rhs; });
+    }
+
+    template<NumericType T> void dense_div_scalar(const T* src, T scalar, T* out, size_t n) {
+        dense_scalar_apply_out(src, scalar, out, n,
+            [](auto lhs_vec, auto rhs_vec) { return simd_traits<T>::div(lhs_vec, rhs_vec); },
+            [](const T& lhs, const T& rhs) { return lhs / rhs; });
+    }
+
+    template<NumericType T> void dense_left_sub_scalar(const T* src, T scalar, T* out, size_t n) {
+        dense_scalar_apply_out(src, scalar, out, n,
+            [](auto lhs_vec, auto rhs_vec) { return simd_traits<T>::sub(lhs_vec, rhs_vec); },
+            [](const T& lhs, const T& rhs) { return lhs - rhs; }, true);
+    }
+
+    template<NumericType T> void dense_left_div_scalar(const T* src, T scalar, T* out, size_t n) {
+        dense_scalar_apply_out(src, scalar, out, n,
+            [](auto lhs_vec, auto rhs_vec) { return simd_traits<T>::div(lhs_vec, rhs_vec); },
+            [](const T& lhs, const T& rhs) { return lhs / rhs; }, true);
     }
 
     template<typename Fn>
@@ -652,18 +1072,41 @@ namespace np {
 
     template<typename T>
     inline T dot_unrolled(const T* lhs, const T* rhs, size_t n) {
-        T acc0 = T(0), acc1 = T(0), acc2 = T(0), acc3 = T(0);
-        size_t i = 0;
-        for (; i + 15 < n; i += 16) {
-            acc0 += lhs[i] * rhs[i] + lhs[i + 4] * rhs[i + 4] + lhs[i + 8] * rhs[i + 8] + lhs[i + 12] * rhs[i + 12];
-            acc1 += lhs[i + 1] * rhs[i + 1] + lhs[i + 5] * rhs[i + 5] + lhs[i + 9] * rhs[i + 9] + lhs[i + 13] * rhs[i + 13];
-            acc2 += lhs[i + 2] * rhs[i + 2] + lhs[i + 6] * rhs[i + 6] + lhs[i + 10] * rhs[i + 10] + lhs[i + 14] * rhs[i + 14];
-            acc3 += lhs[i + 3] * rhs[i + 3] + lhs[i + 7] * rhs[i + 7] + lhs[i + 11] * rhs[i + 11] + lhs[i + 15] * rhs[i + 15];
+        using traits = simd_traits<T>;
+        if constexpr (traits::vec_size > 1) {
+            constexpr size_t width = traits::vec_size;
+            using vec_t = typename traits::vec_t;
+            vec_t acc0 = traits::zero();
+            vec_t acc1 = traits::zero();
+            vec_t acc2 = traits::zero();
+            vec_t acc3 = traits::zero();
+            size_t i = 0;
+            for (; i + 4 * width - 1 < n; i += 4 * width) {
+                acc0 = traits::fmadd(traits::loadu(lhs + i), traits::loadu(rhs + i), acc0);
+                acc1 = traits::fmadd(traits::loadu(lhs + i + width), traits::loadu(rhs + i + width), acc1);
+                acc2 = traits::fmadd(traits::loadu(lhs + i + 2 * width), traits::loadu(rhs + i + 2 * width), acc2);
+                acc3 = traits::fmadd(traits::loadu(lhs + i + 3 * width), traits::loadu(rhs + i + 3 * width), acc3);
+            }
+            vec_t acc = traits::add(traits::add(acc0, acc1), traits::add(acc2, acc3));
+            for (; i + width - 1 < n; i += width) {
+                acc = traits::fmadd(traits::loadu(lhs + i), traits::loadu(rhs + i), acc);
+            }
+            T sum = traits::reduce_add(acc);
+            for (; i < n; ++i) sum += lhs[i] * rhs[i];
+            return sum;
+        } else {
+            T acc0 = T(0), acc1 = T(0), acc2 = T(0), acc3 = T(0);
+            size_t i = 0;
+            for (; i + 15 < n; i += 16) {
+                acc0 += lhs[i] * rhs[i] + lhs[i + 4] * rhs[i + 4] + lhs[i + 8] * rhs[i + 8] + lhs[i + 12] * rhs[i + 12];
+                acc1 += lhs[i + 1] * rhs[i + 1] + lhs[i + 5] * rhs[i + 5] + lhs[i + 9] * rhs[i + 9] + lhs[i + 13] * rhs[i + 13];
+                acc2 += lhs[i + 2] * rhs[i + 2] + lhs[i + 6] * rhs[i + 6] + lhs[i + 10] * rhs[i + 10] + lhs[i + 14] * rhs[i + 14];
+                acc3 += lhs[i + 3] * rhs[i + 3] + lhs[i + 7] * rhs[i + 7] + lhs[i + 11] * rhs[i + 11] + lhs[i + 15] * rhs[i + 15];
+            }
+            T sum = acc0 + acc1 + acc2 + acc3;
+            for (; i < n; ++i) sum += lhs[i] * rhs[i];
+            return sum;
         }
-        T sum = acc0 + acc1 + acc2 + acc3;
-        const size_t tail = n - i;
-        for (size_t offset = 0; offset < tail; ++offset) sum += lhs[i + offset] * rhs[i + offset];
-        return sum;
     }
 
     template<typename T>
@@ -680,41 +1123,30 @@ namespace np {
 
     template<typename T>
     void dense_add(const T* lhs, const T* rhs, T* out, size_t n) {
-        parallel_for_chunks(n, 1 << 18, [&](size_t begin, size_t end) {
-            size_t i = begin;
-            for (; i + 7 < end; i += 8) {
-                out[i] = lhs[i] + rhs[i];
-                out[i + 1] = lhs[i + 1] + rhs[i + 1];
-                out[i + 2] = lhs[i + 2] + rhs[i + 2];
-                out[i + 3] = lhs[i + 3] + rhs[i + 3];
-                out[i + 4] = lhs[i + 4] + rhs[i + 4];
-                out[i + 5] = lhs[i + 5] + rhs[i + 5];
-                out[i + 6] = lhs[i + 6] + rhs[i + 6];
-                out[i + 7] = lhs[i + 7] + rhs[i + 7];
-            }
-            for (; i < end; ++i) out[i] = lhs[i] + rhs[i];
-        }, bandwidth_threads);
+        dense_binary_apply(lhs, rhs, out, n,
+            [](auto lhs_vec, auto rhs_vec) { return simd_traits<T>::add(lhs_vec, rhs_vec); },
+            [](const T& lhs_value, const T& rhs_value) { return lhs_value + rhs_value; });
     }
 
     template<typename T>
     void dense_sub(const T* lhs, const T* rhs, T* out, size_t n) {
-        parallel_for_chunks(n, 1 << 18, [&](size_t begin, size_t end) {
-            for (size_t i = begin; i < end; ++i) out[i] = lhs[i] - rhs[i];
-        }, bandwidth_threads);
+        dense_binary_apply(lhs, rhs, out, n,
+            [](auto lhs_vec, auto rhs_vec) { return simd_traits<T>::sub(lhs_vec, rhs_vec); },
+            [](const T& lhs_value, const T& rhs_value) { return lhs_value - rhs_value; });
     }
 
     template<typename T>
     void dense_mul(const T* lhs, const T* rhs, T* out, size_t n) {
-        parallel_for_chunks(n, 1 << 18, [&](size_t begin, size_t end) {
-            for (size_t i = begin; i < end; ++i) out[i] = lhs[i] * rhs[i];
-        }, bandwidth_threads);
+        dense_binary_apply(lhs, rhs, out, n,
+            [](auto lhs_vec, auto rhs_vec) { return simd_traits<T>::mul(lhs_vec, rhs_vec); },
+            [](const T& lhs_value, const T& rhs_value) { return lhs_value * rhs_value; });
     }
 
     template<typename T>
     void dense_div(const T* lhs, const T* rhs, T* out, size_t n) {
-        parallel_for_chunks(n, 1 << 18, [&](size_t begin, size_t end) {
-            for (size_t i = begin; i < end; ++i) out[i] = lhs[i] / rhs[i];
-        }, bandwidth_threads);
+        dense_binary_apply(lhs, rhs, out, n,
+            [](auto lhs_vec, auto rhs_vec) { return simd_traits<T>::div(lhs_vec, rhs_vec); },
+            [](const T& lhs_value, const T& rhs_value) { return lhs_value / rhs_value; });
     }
 
     template<typename T, typename Op>
@@ -739,20 +1171,7 @@ namespace np {
                             T* c_row = c + i * p;
                             for (size_t j = j0; j < j_max; ++j) {
                                 const T* b_row = b_t + j * n;
-                                T partial = T(0);
-                                size_t k = k0;
-                                for (; k + 7 < k_max; k += 8) {
-                                    partial += a_row[k] * b_row[k]
-                                             + a_row[k + 1] * b_row[k + 1]
-                                             + a_row[k + 2] * b_row[k + 2]
-                                             + a_row[k + 3] * b_row[k + 3]
-                                             + a_row[k + 4] * b_row[k + 4]
-                                             + a_row[k + 5] * b_row[k + 5]
-                                             + a_row[k + 6] * b_row[k + 6]
-                                             + a_row[k + 7] * b_row[k + 7];
-                                }
-                                for (; k < k_max; ++k) partial += a_row[k] * b_row[k];
-                                c_row[j] += partial;
+                                c_row[j] += dot_unrolled(a_row + k0, b_row + k0, k_max - k0);
                             }
                         }
                     }
@@ -824,6 +1243,47 @@ namespace np {
         static T apply(const T& lhs, const T& rhs) { return lhs / rhs; }
     };
 
+    template<NumericType T, typename Op>
+    struct dense_expr_kernel {
+        static bool binary(const T*, const T*, T*, size_t) { return false; }
+        static bool scalar(const T*, T, T*, size_t) { return false; }
+        static bool left_scalar(const T*, T, T*, size_t) { return false; }
+    };
+
+    template<NumericType T>
+    struct dense_expr_kernel<T, AddOp> {
+        static bool binary(const T* lhs, const T* rhs, T* out, size_t n) { dense_add(lhs, rhs, out, n); return true; }
+        static bool scalar(const T* src, T scalar, T* out, size_t n) { dense_add_scalar(src, scalar, out, n); return true; }
+        static bool left_scalar(const T* src, T scalar, T* out, size_t n) { dense_add_scalar(src, scalar, out, n); return true; }
+    };
+
+    template<NumericType T>
+    struct dense_expr_kernel<T, SubOp> {
+        static bool binary(const T* lhs, const T* rhs, T* out, size_t n) { dense_sub(lhs, rhs, out, n); return true; }
+        static bool scalar(const T* src, T scalar, T* out, size_t n) { dense_sub_scalar(src, scalar, out, n); return true; }
+        static bool left_scalar(const T* src, T scalar, T* out, size_t n) { dense_left_sub_scalar(src, scalar, out, n); return true; }
+    };
+
+    template<NumericType T>
+    struct dense_expr_kernel<T, MulOp> {
+        static bool binary(const T* lhs, const T* rhs, T* out, size_t n) { dense_mul(lhs, rhs, out, n); return true; }
+        static bool scalar(const T* src, T scalar, T* out, size_t n) { dense_mul_scalar(src, scalar, out, n); return true; }
+        static bool left_scalar(const T* src, T scalar, T* out, size_t n) { dense_mul_scalar(src, scalar, out, n); return true; }
+    };
+
+    template<NumericType T>
+    struct dense_expr_kernel<T, DivOp> {
+        static bool binary(const T* lhs, const T* rhs, T* out, size_t n) { dense_div(lhs, rhs, out, n); return true; }
+        static bool scalar(const T* src, T scalar, T* out, size_t n) { dense_div_scalar(src, scalar, out, n); return true; }
+        static bool left_scalar(const T* src, T scalar, T* out, size_t n) { dense_left_div_scalar(src, scalar, out, n); return true; }
+    };
+
+    template<typename Expr>
+    auto dense_expr_ptr_or_null(const Expr& expr) -> const typename Expr::value_type* {
+        if constexpr (is_mat_v<Expr>) return expr.dense_data_if_contiguous();
+        else return nullptr;
+    }
+
     enum class CompareKind { greater, less, greater_equal, less_equal, equal, not_equal };
 
     template<CompareKind Kind>
@@ -894,6 +1354,13 @@ namespace np {
             return Op::template apply<value_type>(access_expr_storage(lhs).eval_at(lhs_index), access_expr_storage(rhs).eval_at(rhs_index));
         }
         value_type operator[](size_t idx) const { return eval_at(idx); }
+        bool try_eval_dense_into(value_type* out) const {
+            if (lhs_shape_cache != shape_cache || rhs_shape_cache != shape_cache) return false;
+            const auto* lhs_ptr = dense_expr_ptr_or_null(access_expr_storage(lhs));
+            const auto* rhs_ptr = dense_expr_ptr_or_null(access_expr_storage(rhs));
+            if (lhs_ptr == nullptr || rhs_ptr == nullptr) return false;
+            return dense_expr_kernel<value_type, Op>::binary(lhs_ptr, rhs_ptr, out, size_cache);
+        }
 
     private:
         ExprStorage<Lhs> lhs;
@@ -919,6 +1386,11 @@ namespace np {
         const std::vector<size_t>& shape_vec() const { return shape_cache; }
         value_type eval_at(size_t idx) const { return Op::template apply<value_type>(access_expr_storage(expr).eval_at(idx), scalar); }
         value_type operator[](size_t idx) const { return eval_at(idx); }
+        bool try_eval_dense_into(value_type* out) const {
+            const auto* expr_ptr = dense_expr_ptr_or_null(access_expr_storage(expr));
+            if (expr_ptr == nullptr) return false;
+            return dense_expr_kernel<value_type, Op>::scalar(expr_ptr, scalar, out, size_cache);
+        }
 
     private:
         ExprStorage<Expr> expr;
@@ -939,6 +1411,11 @@ namespace np {
         const std::vector<size_t>& shape_vec() const { return shape_cache; }
         value_type eval_at(size_t idx) const { return Op::template apply<value_type>(scalar, access_expr_storage(expr).eval_at(idx)); }
         value_type operator[](size_t idx) const { return eval_at(idx); }
+        bool try_eval_dense_into(value_type* out) const {
+            const auto* expr_ptr = dense_expr_ptr_or_null(access_expr_storage(expr));
+            if (expr_ptr == nullptr) return false;
+            return dense_expr_kernel<value_type, Op>::left_scalar(expr_ptr, scalar, out, size_cache);
+        }
 
     private:
         value_type scalar;
@@ -1206,6 +1683,8 @@ namespace np {
         size_t nnz() const { return is_sparse ? sparse_data.nnz : dense_data.size(); }
         const std::vector<size_t>& shape_vec() const { return shape; }
         T eval_at(size_t idx) const { return (*this)[idx]; }
+        const T* dense_data_if_contiguous() const { return is_sparse ? nullptr : dense_data.data(); }
+        T* dense_data_if_contiguous() { return is_sparse ? nullptr : dense_data.data(); }
         
         void to_sparse(double threshold = sparse_threshold) {
             if (is_sparse || ndim() != 2) return;
@@ -1777,7 +2256,11 @@ namespace np {
             std::vector<T> temp_a; const T* vec_a = get_data_ptr(temp_a);
             std::vector<U> temp_b; const U* vec_b = rhs.get_data_ptr(temp_b);
 
-            Mat<T> C(std::array<size_t, 2>{m, p}, T(0)); 
+            Mat<T> C;
+            C.shape = {m, p};
+            C.is_sparse = false;
+            C.sparse_data = CSRMatrix<T>();
+            C.dense_data.resize(m * p);
             const T* A_ptr = vec_a;
             T* C_ptr = C.dense_data.data();
             const auto tuning = detail::runtime_matmul_tuning<T>();
@@ -1821,20 +2304,23 @@ namespace np {
         }
 
         // ================= 基础代数操作 =================
-#define MAT_ASSIGN_OP(OP, FUNC_OBJ) \
+#define MAT_ASSIGN_OP(OP, SCALAR_KERNEL, DENSE_KERNEL, EXPR_OP) \
         template<NumericType K> Mat& operator OP##= (const K& v) { \
             if (is_sparse) to_dense(); \
-            T scalar = static_cast<T>(v); \
-            auto op = [scalar](T x){ return std::FUNC_OBJ<T>()(x, scalar); }; \
-            dense_scalar_apply(dense_data.data(), dense_data.data(), size(), op); \
+            SCALAR_KERNEL(dense_data.data(), static_cast<T>(v), size()); \
             return *this; \
         } \
         template<LazyArrayExpr Expr> Mat& operator OP##= (const Expr& rhs) { \
-            apply_broadcast_inplace(rhs, [](const T& lhs_value, const T& rhs_value) { return std::FUNC_OBJ<T>()(lhs_value, rhs_value); }); \
+            apply_broadcast_inplace(rhs, \
+                [](T* lhs_ptr, const T* rhs_ptr, size_t count) { DENSE_KERNEL(lhs_ptr, rhs_ptr, lhs_ptr, count); }, \
+                [](const T& lhs_value, const T& rhs_value) { return lhs_value EXPR_OP rhs_value; }); \
             return *this; \
         }
 
-        MAT_ASSIGN_OP(+, plus) MAT_ASSIGN_OP(-, minus) MAT_ASSIGN_OP(*, multiplies) MAT_ASSIGN_OP(/, divides)
+        MAT_ASSIGN_OP(+, dense_add_scalar_inplace<T>, dense_add<T>, +)
+        MAT_ASSIGN_OP(-, dense_sub_scalar_inplace<T>, dense_sub<T>, -)
+        MAT_ASSIGN_OP(*, dense_mul_scalar_inplace<T>, dense_mul<T>, *)
+        MAT_ASSIGN_OP(/, dense_div_scalar_inplace<T>, dense_div<T>, /)
 
 #undef MAT_ASSIGN_OP
 
@@ -2141,13 +2627,19 @@ namespace np {
         }
 
     private:
-        template<LazyArrayExpr Expr, typename BinaryOp>
-        void apply_broadcast_inplace(const Expr& rhs, BinaryOp&& op) {
+        template<LazyArrayExpr Expr, typename DenseKernel, typename BinaryOp>
+        void apply_broadcast_inplace(const Expr& rhs, DenseKernel dense_kernel, BinaryOp op) {
             if (is_sparse) to_dense();
             const auto rhs_shape = rhs.shape_vec();
             const auto broadcasted = detail::broadcast_shape(shape, rhs_shape);
             assert(broadcasted == shape);
             if (rhs_shape == shape) {
+                if constexpr (is_mat_v<Expr> && std::is_same_v<typename std::decay_t<Expr>::value_type, T>) {
+                    if (!rhs.is_sparse) {
+                        dense_kernel(dense_data.data(), rhs.dense_data.data(), size());
+                        return;
+                    }
+                }
                 parallel_for_chunks(size(), 1 << 18, [&](size_t begin, size_t end) {
                     for (size_t i = begin; i < end; ++i) {
                         dense_data[i] = op(dense_data[i], static_cast<T>(rhs.eval_at(i)));
@@ -2171,6 +2663,9 @@ namespace np {
             is_sparse = false;
             sparse_data = CSRMatrix<T>();
             dense_data.resize(expr.size());
+            if constexpr (requires { expr.try_eval_dense_into(dense_data.data()); }) {
+                if (expr.try_eval_dense_into(dense_data.data())) return;
+            }
             parallel_for_chunks(expr.size(), 1 << 18, [&](size_t begin, size_t end) {
                 for (size_t i = begin; i < end; ++i) dense_data[i] = static_cast<T>(expr.eval_at(i));
             }, bandwidth_threads);
@@ -2182,6 +2677,9 @@ namespace np {
         using Value = typename Expr::value_type;
         const size_t total = expr.size();
         out.resize(total);
+        if constexpr (requires { expr.try_eval_dense_into(out.data()); }) {
+            if (expr.try_eval_dense_into(out.data())) return;
+        }
         parallel_for_chunks(total, 1 << 18, [&](size_t begin, size_t end) {
             for (size_t i = begin; i < end; ++i) out[i] = static_cast<Value>(expr.eval_at(i));
         }, bandwidth_threads);
