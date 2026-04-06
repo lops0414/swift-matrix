@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <numeric>
 #include <cmath>
-#include <complex>
 #include <cassert>
 #include <concepts>
 #include <random>
@@ -13,13 +12,12 @@
 #include <tuple>
 #include <limits>
 #include <string>
-#include <execution>
 #include <chrono>
 #include <thread>
 #include <future>
 #include <functional>
 #include <utility>
-#include <algorithm>
+#include <unordered_map>
 
 namespace np {
 
@@ -35,10 +33,161 @@ namespace np {
     
     static constexpr double SPARSE_THRESHOLD = 1e-9;
     static constexpr double OVERFLOW_THRESHOLD = 1e15;
+    static constexpr double PI = 3.141592653589793238462643383279502884;
 
     enum class PrecisionMode { FLOAT, DOUBLE, LONG_DOUBLE };
 
-    using Complex = std::complex<double>;
+    struct Complex {
+        double real_part = 0.0;
+        double imag_part = 0.0;
+
+        constexpr Complex() = default;
+        constexpr Complex(double real_value, double imag_value = 0.0)
+            : real_part(real_value), imag_part(imag_value) {}
+
+        template<typename U>
+        requires std::is_arithmetic_v<U>
+        constexpr Complex(U real_value) : real_part(static_cast<double>(real_value)), imag_part(0.0) {}
+
+        constexpr double real() const { return real_part; }
+        constexpr double imag() const { return imag_part; }
+
+        constexpr Complex& operator+=(const Complex& rhs) {
+            real_part += rhs.real_part;
+            imag_part += rhs.imag_part;
+            return *this;
+        }
+
+        constexpr Complex& operator-=(const Complex& rhs) {
+            real_part -= rhs.real_part;
+            imag_part -= rhs.imag_part;
+            return *this;
+        }
+
+        constexpr Complex& operator*=(const Complex& rhs) {
+            const double new_real = real_part * rhs.real_part - imag_part * rhs.imag_part;
+            const double new_imag = real_part * rhs.imag_part + imag_part * rhs.real_part;
+            real_part = new_real;
+            imag_part = new_imag;
+            return *this;
+        }
+
+        constexpr Complex& operator/=(const Complex& rhs) {
+            const double denom = rhs.real_part * rhs.real_part + rhs.imag_part * rhs.imag_part;
+            const double new_real = (real_part * rhs.real_part + imag_part * rhs.imag_part) / denom;
+            const double new_imag = (imag_part * rhs.real_part - real_part * rhs.imag_part) / denom;
+            real_part = new_real;
+            imag_part = new_imag;
+            return *this;
+        }
+
+        constexpr Complex operator+() const { return *this; }
+        constexpr Complex operator-() const { return Complex(-real_part, -imag_part); }
+    };
+
+    constexpr Complex operator+(Complex lhs, const Complex& rhs) { return lhs += rhs; }
+    constexpr Complex operator-(Complex lhs, const Complex& rhs) { return lhs -= rhs; }
+    constexpr Complex operator*(Complex lhs, const Complex& rhs) { return lhs *= rhs; }
+    constexpr Complex operator/(Complex lhs, const Complex& rhs) { return lhs /= rhs; }
+    constexpr bool operator==(const Complex& lhs, const Complex& rhs) {
+        return lhs.real_part == rhs.real_part && lhs.imag_part == rhs.imag_part;
+    }
+    constexpr bool operator!=(const Complex& lhs, const Complex& rhs) { return !(lhs == rhs); }
+
+    inline double abs_value(const Complex& value) {
+        return std::hypot(value.real_part, value.imag_part);
+    }
+
+    template<typename T>
+    inline double abs_value(T value) {
+        return std::abs(static_cast<double>(value));
+    }
+
+    inline Complex conj_value(const Complex& value) {
+        return Complex(value.real_part, -value.imag_part);
+    }
+
+    template<typename T>
+    inline T conj_value(T value) {
+        return value;
+    }
+
+    inline double real_component(const Complex& value) {
+        return value.real_part;
+    }
+
+    template<typename T>
+    inline double real_component(T value) {
+        return static_cast<double>(value);
+    }
+
+    inline Complex exp_value(const Complex& value) {
+        const double scale = std::exp(value.real_part);
+        return Complex(scale * std::cos(value.imag_part), scale * std::sin(value.imag_part));
+    }
+
+    template<typename T>
+    inline T exp_value(T value) {
+        return static_cast<T>(std::exp(static_cast<double>(value)));
+    }
+
+    inline Complex log_value(const Complex& value) {
+        return Complex(std::log(abs_value(value)), std::atan2(value.imag_part, value.real_part));
+    }
+
+    template<typename T>
+    inline T log_value(T value) {
+        return static_cast<T>(std::log(static_cast<double>(value)));
+    }
+
+    inline Complex sqrt_value(const Complex& value) {
+        const double magnitude = abs_value(value);
+        const double angle = std::atan2(value.imag_part, value.real_part) * 0.5;
+        return Complex(std::sqrt(magnitude) * std::cos(angle), std::sqrt(magnitude) * std::sin(angle));
+    }
+
+    template<typename T>
+    inline T sqrt_value(T value) {
+        return static_cast<T>(std::sqrt(static_cast<double>(value)));
+    }
+
+    inline Complex sin_value(const Complex& value) {
+        return Complex(std::sin(value.real_part) * std::cosh(value.imag_part),
+                       std::cos(value.real_part) * std::sinh(value.imag_part));
+    }
+
+    template<typename T>
+    inline T sin_value(T value) {
+        return static_cast<T>(std::sin(static_cast<double>(value)));
+    }
+
+    inline Complex cos_value(const Complex& value) {
+        return Complex(std::cos(value.real_part) * std::cosh(value.imag_part),
+                       -std::sin(value.real_part) * std::sinh(value.imag_part));
+    }
+
+    template<typename T>
+    inline T cos_value(T value) {
+        return static_cast<T>(std::cos(static_cast<double>(value)));
+    }
+
+    inline Complex tan_value(const Complex& value) {
+        return sin_value(value) / cos_value(value);
+    }
+
+    template<typename T>
+    inline T tan_value(T value) {
+        return static_cast<T>(std::tan(static_cast<double>(value)));
+    }
+
+    inline Complex pow_value(const Complex& value, const Complex& exponent) {
+        return exp_value(exponent * log_value(value));
+    }
+
+    template<typename T>
+    inline T pow_value(T value, T exponent) {
+        return static_cast<T>(std::pow(static_cast<double>(value), static_cast<double>(exponent)));
+    }
 
     template<typename T>
     struct NoInitAllocator {
@@ -256,16 +405,151 @@ namespace np {
     template<NumericType T> bool _isnan(T val) { return std::is_floating_point_v<T> ? std::isnan(static_cast<double>(val)) : false; }
     template<NumericType T> bool _isinf(T val) { return std::is_floating_point_v<T> ? std::isinf(static_cast<double>(val)) : false; }
     template<NumericType T> bool is_overflow(T val) {
-        if constexpr (std::is_same_v<T, Complex>) return std::abs(val) > OVERFLOW_THRESHOLD;
+        if constexpr (std::is_same_v<T, Complex>) return abs_value(val) > OVERFLOW_THRESHOLD;
         else if constexpr (std::is_unsigned_v<T>) return val > static_cast<T>(OVERFLOW_THRESHOLD);
-        else return std::abs(static_cast<double>(val)) > OVERFLOW_THRESHOLD;
+        else return abs_value(val) > OVERFLOW_THRESHOLD;
     }
+
+    template<NumericType T>
+    class Mat;
+
+    template<typename T>
+    struct is_mat : std::false_type {};
+
+    template<NumericType T>
+    struct is_mat<Mat<T>> : std::true_type {};
+
+    template<typename T>
+    inline constexpr bool is_mat_v = is_mat<std::decay_t<T>>::value;
+
+    template<typename Operand>
+    using ExprStorage = std::conditional_t<is_mat_v<Operand>, std::reference_wrapper<const std::decay_t<Operand>>, std::decay_t<Operand>>;
+
+    template<typename Operand>
+    ExprStorage<Operand> make_expr_storage(const Operand& operand) {
+        if constexpr (is_mat_v<Operand>) return std::cref(operand);
+        else return operand;
+    }
+
+    template<typename Storage>
+    decltype(auto) access_expr_storage(const Storage& storage) {
+        if constexpr (requires { storage.get(); }) return storage.get();
+        else return (storage);
+    }
+
+    template<typename Expr>
+    concept LazyArrayExpr = requires(const Expr& expr, size_t idx) {
+        typename Expr::value_type;
+        { expr.size() } -> std::convertible_to<size_t>;
+        { expr.shape_vec() } -> std::same_as<const std::vector<size_t>&>;
+        { expr.eval_at(idx) } -> std::convertible_to<typename Expr::value_type>;
+    };
+
+    struct AddOp {
+        template<typename T>
+        static T apply(const T& lhs, const T& rhs) { return lhs + rhs; }
+    };
+
+    struct SubOp {
+        template<typename T>
+        static T apply(const T& lhs, const T& rhs) { return lhs - rhs; }
+    };
+
+    struct MulOp {
+        template<typename T>
+        static T apply(const T& lhs, const T& rhs) { return lhs * rhs; }
+    };
+
+    struct DivOp {
+        template<typename T>
+        static T apply(const T& lhs, const T& rhs) { return lhs / rhs; }
+    };
+
+    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs, typename Op>
+    class BinaryExpr {
+    public:
+        using value_type = typename std::decay_t<Lhs>::value_type;
+
+        BinaryExpr(const Lhs& lhs_value, const Rhs& rhs_value)
+            : lhs(make_expr_storage(lhs_value)), rhs(make_expr_storage(rhs_value)), shape_cache(lhs_value.shape_vec()), size_cache(lhs_value.size()) {
+            assert(lhs_value.shape_vec() == rhs_value.shape_vec());
+        }
+
+        size_t size() const { return size_cache; }
+        const std::vector<size_t>& shape_vec() const { return shape_cache; }
+        value_type eval_at(size_t idx) const { return Op::template apply<value_type>(access_expr_storage(lhs).eval_at(idx), access_expr_storage(rhs).eval_at(idx)); }
+        value_type operator[](size_t idx) const { return eval_at(idx); }
+
+    private:
+        ExprStorage<Lhs> lhs;
+        ExprStorage<Rhs> rhs;
+        std::vector<size_t> shape_cache;
+        size_t size_cache = 0;
+    };
+
+    template<LazyArrayExpr Expr, NumericType Scalar, typename Op>
+    class ScalarExpr {
+    public:
+        using value_type = typename std::decay_t<Expr>::value_type;
+
+        ScalarExpr(const Expr& expr_value, Scalar scalar_value)
+            : expr(make_expr_storage(expr_value)), scalar(static_cast<value_type>(scalar_value)), shape_cache(expr_value.shape_vec()), size_cache(expr_value.size()) {}
+
+        size_t size() const { return size_cache; }
+        const std::vector<size_t>& shape_vec() const { return shape_cache; }
+        value_type eval_at(size_t idx) const { return Op::template apply<value_type>(access_expr_storage(expr).eval_at(idx), scalar); }
+        value_type operator[](size_t idx) const { return eval_at(idx); }
+
+    private:
+        ExprStorage<Expr> expr;
+        value_type scalar;
+        std::vector<size_t> shape_cache;
+        size_t size_cache = 0;
+    };
+
+    template<LazyArrayExpr Expr, NumericType Scalar, typename Op>
+    class LeftScalarExpr {
+    public:
+        using value_type = typename std::decay_t<Expr>::value_type;
+
+        LeftScalarExpr(Scalar scalar_value, const Expr& expr_value)
+            : scalar(static_cast<value_type>(scalar_value)), expr(make_expr_storage(expr_value)), shape_cache(expr_value.shape_vec()), size_cache(expr_value.size()) {}
+
+        size_t size() const { return size_cache; }
+        const std::vector<size_t>& shape_vec() const { return shape_cache; }
+        value_type eval_at(size_t idx) const { return Op::template apply<value_type>(scalar, access_expr_storage(expr).eval_at(idx)); }
+        value_type operator[](size_t idx) const { return eval_at(idx); }
+
+    private:
+        value_type scalar;
+        ExprStorage<Expr> expr;
+        std::vector<size_t> shape_cache;
+        size_t size_cache = 0;
+    };
 
     struct RNG {
         std::mt19937 gen{std::random_device{}()};
-        template<NumericType T> T rand() { return std::uniform_real_distribution<T>(0, 1)(gen); }
-        template<NumericType T> T randn() { return std::normal_distribution<T>(0, 1)(gen); }
-        template<NumericType T> T randint(T min, T max) { return std::uniform_int_distribution<T>(min, max - 1)(gen); }
+        template<NumericType T> T rand() {
+            if constexpr (std::is_same_v<T, Complex>) {
+                return Complex(std::uniform_real_distribution<double>(0.0, 1.0)(gen), std::uniform_real_distribution<double>(0.0, 1.0)(gen));
+            } else {
+                return std::uniform_real_distribution<T>(0, 1)(gen);
+            }
+        }
+        template<NumericType T> T randn() {
+            if constexpr (std::is_same_v<T, Complex>) {
+                return Complex(std::normal_distribution<double>(0.0, 1.0)(gen), std::normal_distribution<double>(0.0, 1.0)(gen));
+            } else {
+                return std::normal_distribution<T>(0, 1)(gen);
+            }
+        }
+        template<NumericType T> T randint(T min, T max) {
+            if constexpr (std::is_same_v<T, Complex>) {
+                return Complex(std::uniform_int_distribution<int>(static_cast<int>(min.real()), static_cast<int>(max.real()) - 1)(gen), 0.0);
+            } else {
+                return std::uniform_int_distribution<T>(min, max - 1)(gen);
+            }
+        }
     };
     static RNG global_rng;
 
@@ -287,7 +571,7 @@ namespace np {
                 row_ptr[i] = nnz;
                 for (size_t j = 0; j < n; ++j) {
                     T val = static_cast<T>(dense_data[i * n + j]);
-                    if (std::abs(static_cast<double>(std::real(val))) > threshold && !is_overflow(val)) {
+                    if (std::abs(real_component(val)) > threshold && !is_overflow(val)) {
                         values.push_back(val); col_idx.push_back(j); nnz++;
                     }
                 }
@@ -311,33 +595,31 @@ namespace np {
         assert(A.cols == B.rows);
         CSRMatrix<T> C(A.rows, B.cols);
         std::vector<std::vector<std::pair<size_t, T>>> local_rows(A.rows);
-        
-        std::vector<size_t> indices(A.rows);
-        std::iota(indices.begin(), indices.end(), 0);
 
-        auto compute_row = [&](size_t i) {
-            std::vector<std::pair<size_t, T>> row_temp;
+        auto compute_row = [&](size_t begin, size_t end) {
+            for (size_t i = begin; i < end; ++i) {
+                std::unordered_map<size_t, T> accum;
             for (size_t a_k = A.row_ptr[i]; a_k < A.row_ptr[i + 1]; ++a_k) {
                 T a_val = A.values[a_k];
                 size_t a_col = A.col_idx[a_k];
                 for (size_t b_k = B.row_ptr[a_col]; b_k < B.row_ptr[a_col + 1]; ++b_k) {
-                    T prod = a_val * B.values[b_k];
-                    auto it = std::find_if(row_temp.begin(), row_temp.end(), [&](const auto& p){ return p.first == B.col_idx[b_k];});
-                    if (it != row_temp.end()) it->second += prod;
-                    else row_temp.emplace_back(B.col_idx[b_k], prod);
+                        accum[B.col_idx[b_k]] += a_val * B.values[b_k];
+                    }
                 }
+                std::vector<std::pair<size_t, T>> row_temp;
+                row_temp.reserve(accum.size());
+                for (const auto& [col, val] : accum) row_temp.emplace_back(col, val);
+                std::sort(row_temp.begin(), row_temp.end(), [](auto& a, auto& b) { return a.first < b.first; });
+                local_rows[i] = std::move(row_temp);
             }
-            std::sort(row_temp.begin(), row_temp.end(), [](auto& a, auto& b) { return a.first < b.first; });
-            local_rows[i] = std::move(row_temp);
         };
 
-        if constexpr (ENABLE_PAR_EXECUTION) std::for_each(std::execution::par_unseq, indices.begin(), indices.end(), compute_row);
-        else std::for_each(indices.begin(), indices.end(), compute_row);
+        parallel_for_chunks(A.rows, 16, compute_row);
 
         C.row_ptr[0] = 0;
         for (size_t i = 0; i < A.rows; ++i) {
             for (const auto& [col, val] : local_rows[i]) {
-                if (std::abs(static_cast<double>(std::real(val))) > SPARSE_THRESHOLD) {
+                if (std::abs(real_component(val)) > SPARSE_THRESHOLD) {
                     C.values.push_back(val); C.col_idx.push_back(col); C.nnz++;
                 }
             }
@@ -350,6 +632,7 @@ namespace np {
     template<NumericType T>
     class Mat {
     public:
+        using value_type = T;
         using dtype = T;
         using DenseStorage = std::vector<T, NoInitAllocator<T>>;
 
@@ -360,6 +643,12 @@ namespace np {
         PrecisionMode precision_mode = PrecisionMode::DOUBLE;
 
         Mat() = default;
+
+        template<LazyArrayExpr Expr>
+        requires std::is_convertible_v<typename Expr::value_type, T>
+        Mat(const Expr& expr) {
+            assign_from_expr(expr);
+        }
 
         // 支持 std::array 构造
         template<size_t N>
@@ -389,9 +678,18 @@ namespace np {
             for (auto& row : list) { dense_data.insert(dense_data.end(), row.begin(), row.end()); }
         }
 
+        template<LazyArrayExpr Expr>
+        requires std::is_convertible_v<typename Expr::value_type, T>
+        Mat& operator=(const Expr& expr) {
+            assign_from_expr(expr);
+            return *this;
+        }
+
         size_t ndim() const { return shape.size(); }
         size_t size() const { return is_sparse ? sparse_data.rows * sparse_data.cols : dense_data.size(); }
         size_t nnz() const { return is_sparse ? sparse_data.nnz : dense_data.size(); }
+        const std::vector<size_t>& shape_vec() const { return shape; }
+        T eval_at(size_t idx) const { return (*this)[idx]; }
         
         void to_sparse(double threshold = SPARSE_THRESHOLD) {
             if (is_sparse || ndim() != 2) return;
@@ -408,7 +706,7 @@ namespace np {
             is_sparse = false;
         }
 
-        typename std::vector<T>::reference operator[](size_t idx) {
+        typename DenseStorage::reference operator[](size_t idx) {
             if (is_sparse) {
                 to_dense();
             }
@@ -471,6 +769,26 @@ namespace np {
             return res;
         }
 
+        Mat<T> ravel() const { return flatten(); }
+
+        Mat<T> copy() const { return *this; }
+
+        template<typename U>
+        Mat<U> astype() const {
+            Mat<U> out(shape);
+            if (is_sparse) {
+                for (size_t i = 0; i < size(); ++i) out.dense_data[i] = static_cast<U>((*this)[i]);
+            } else {
+                for (size_t i = 0; i < size(); ++i) out.dense_data[i] = static_cast<U>(dense_data[i]);
+            }
+            return out;
+        }
+
+        T item() const {
+            assert(size() == 1);
+            return (*this)[0];
+        }
+
         T sum() const {
             if (is_sparse) return std::accumulate(sparse_data.values.begin(), sparse_data.values.end(), T(0));
             const T* ptr = dense_data.data();
@@ -493,22 +811,78 @@ namespace np {
             Mat<T> out;
             for (size_t i = 0; i < dim; ++i) if (i != axis) out.shape.push_back(res.shape[i]);
             if (out.shape.empty()) out.shape = {1};
-            
-            for (size_t p = 0; p < pre; ++p) {
-                for (size_t q = 0; q < post; ++q) {
-                    std::vector<T> slice;
-                    for (size_t a = 0; a < axis_size; ++a) slice.push_back(res.dense_data[p * axis_size * post + a * post + q]);
-                    if constexpr (ENABLE_PAR_EXECUTION) {
-                        out.dense_data.push_back(std::reduce(std::execution::par_unseq, slice.begin(), slice.end(), T(0)));
-                    } else {
-                        out.dense_data.push_back(std::accumulate(slice.begin(), slice.end(), T(0)));
+            out.dense_data.resize(pre * post);
+
+            parallel_for_chunks(pre * post, 1 << 14, [&](size_t begin, size_t end) {
+                for (size_t index = begin; index < end; ++index) {
+                    const size_t p_idx = index / post;
+                    const size_t q_idx = index % post;
+                    T acc = T(0);
+                    for (size_t a = 0; a < axis_size; ++a) {
+                        acc += res.dense_data[p_idx * axis_size * post + a * post + q_idx];
                     }
+                    out.dense_data[index] = acc;
                 }
-            }
+            }, REDUCTION_THREADS);
             return out;
         }
 
         T mean() const { return sum() / static_cast<T>(size()); }
+
+        T var() const {
+            const T avg = mean();
+            T acc = T(0);
+            if (is_sparse) {
+                for (size_t i = 0; i < size(); ++i) {
+                    const T diff = (*this)[i] - avg;
+                    acc += diff * diff;
+                }
+            } else {
+                for (const auto& value : dense_data) {
+                    const T diff = value - avg;
+                    acc += diff * diff;
+                }
+            }
+            return acc / static_cast<T>(size());
+        }
+
+        T std() const { return sqrt_value(var()); }
+
+        bool all() const {
+            if (is_sparse) {
+                for (size_t i = 0; i < size(); ++i) if (!static_cast<bool>((*this)[i])) return false;
+                return true;
+            }
+            for (const auto& value : dense_data) if (!static_cast<bool>(value)) return false;
+            return true;
+        }
+
+        bool any() const {
+            if (is_sparse) {
+                for (size_t i = 0; i < size(); ++i) if (static_cast<bool>((*this)[i])) return true;
+                return false;
+            }
+            for (const auto& value : dense_data) if (static_cast<bool>(value)) return true;
+            return false;
+        }
+
+        size_t argmax() const {
+            assert(size() > 0);
+            size_t best = 0;
+            for (size_t i = 1; i < size(); ++i) {
+                if ((*this)[i] > (*this)[best]) best = i;
+            }
+            return best;
+        }
+
+        size_t argmin() const {
+            assert(size() > 0);
+            size_t best = 0;
+            for (size_t i = 1; i < size(); ++i) {
+                if ((*this)[i] < (*this)[best]) best = i;
+            }
+            return best;
+        }
 
         T max() const {
             if (is_sparse) return *std::max_element(sparse_data.values.begin(), sparse_data.values.end());
@@ -525,16 +899,19 @@ namespace np {
             Mat<T> out;
             for (size_t i = 0; i < dim; ++i) if (i != axis) out.shape.push_back(res.shape[i]);
             if (out.shape.empty()) out.shape = {1};
+            out.dense_data.resize(pre * post);
 
-            for (size_t p = 0; p < pre; ++p) {
-                for (size_t q = 0; q < post; ++q) {
+            parallel_for_chunks(pre * post, 1 << 14, [&](size_t begin, size_t end) {
+                for (size_t index = begin; index < end; ++index) {
+                    const size_t p_idx = index / post;
+                    const size_t q_idx = index % post;
                     T sub_max = std::numeric_limits<T>::lowest();
                     for (size_t a = 0; a < axis_size; ++a) {
-                        sub_max = std::max(sub_max, res.dense_data[p * axis_size * post + a * post + q]);
+                        sub_max = std::max(sub_max, res.dense_data[p_idx * axis_size * post + a * post + q_idx]);
                     }
-                    out.dense_data.push_back(sub_max);
+                    out.dense_data[index] = sub_max;
                 }
-            }
+            }, BANDWIDTH_THREADS);
             return out;
         }
 
@@ -553,16 +930,19 @@ namespace np {
             Mat<T> out;
             for (size_t i = 0; i < dim; ++i) if (i != axis) out.shape.push_back(res.shape[i]);
             if (out.shape.empty()) out.shape = {1};
+            out.dense_data.resize(pre * post);
 
-            for (size_t p = 0; p < pre; ++p) {
-                for (size_t q = 0; q < post; ++q) {
+            parallel_for_chunks(pre * post, 1 << 14, [&](size_t begin, size_t end) {
+                for (size_t index = begin; index < end; ++index) {
+                    const size_t p_idx = index / post;
+                    const size_t q_idx = index % post;
                     T sub_min = std::numeric_limits<T>::max();
                     for (size_t a = 0; a < axis_size; ++a) {
-                        sub_min = std::min(sub_min, res.dense_data[p * axis_size * post + a * post + q]);
+                        sub_min = std::min(sub_min, res.dense_data[p_idx * axis_size * post + a * post + q_idx]);
                     }
-                    out.dense_data.push_back(sub_min);
+                    out.dense_data[index] = sub_min;
                 }
-            }
+            }, BANDWIDTH_THREADS);
             return out;
         }
 
@@ -622,39 +1002,7 @@ namespace np {
             }
         }
 
-        // ================= 基础代数操作宏 (绝不深拷贝) =================
-#define MAT_OP(OP, FUNC_OBJ) \
-        friend Mat operator OP (const Mat& lhs, const Mat& rhs) { \
-            assert(lhs.shape == rhs.shape); \
-            Mat res; \
-            res.shape = lhs.shape; \
-            res.dense_data.resize(lhs.size()); \
-            std::vector<T> temp_l; const T* vec_l = lhs.get_data_ptr(temp_l); \
-            std::vector<T> temp_r; const T* vec_r = rhs.get_data_ptr(temp_r); \
-            if constexpr (#OP[0] == '+') { \
-                dense_add(vec_l, vec_r, res.dense_data.data(), lhs.size()); \
-            } else if constexpr (#OP[0] == '-') { \
-                dense_sub(vec_l, vec_r, res.dense_data.data(), lhs.size()); \
-            } else if constexpr (#OP[0] == '*') { \
-                dense_mul(vec_l, vec_r, res.dense_data.data(), lhs.size()); \
-            } else { \
-                dense_div(vec_l, vec_r, res.dense_data.data(), lhs.size()); \
-            } \
-            return res; \
-        } \
-        template<NumericType K> friend Mat operator OP (const Mat& lhs, const K& v) { \
-            Mat res; \
-            res.shape = lhs.shape; \
-            res.dense_data.resize(lhs.size()); \
-            std::vector<T> temp; const T* vec = lhs.get_data_ptr(temp); \
-            T scalar = static_cast<T>(v); \
-            auto op = [scalar](T x){ return std::FUNC_OBJ<T>()(x, scalar); }; \
-            dense_scalar_apply(vec, res.dense_data.data(), lhs.size(), op); \
-            return res; \
-        }
-
-        MAT_OP(+, plus) MAT_OP(-, minus) MAT_OP(*, multiplies) MAT_OP(/, divides)
-
+        // ================= 基础代数操作 =================
 #define MAT_ASSIGN_OP(OP, FUNC_OBJ) \
         template<NumericType K> Mat& operator OP##= (const K& v) { \
             if (is_sparse) to_dense(); \
@@ -681,8 +1029,61 @@ namespace np {
 
         MAT_ASSIGN_OP(+, plus) MAT_ASSIGN_OP(-, minus) MAT_ASSIGN_OP(*, multiplies) MAT_ASSIGN_OP(/, divides)
 
-#undef MAT_OP
 #undef MAT_ASSIGN_OP
+
+        Mat<T> abs() const {
+            Mat<T> out(shape);
+            if constexpr (std::is_same_v<T, Complex>) {
+                for (size_t i = 0; i < size(); ++i) out.dense_data[i] = T(abs_value((*this)[i]));
+            } else {
+                for (size_t i = 0; i < size(); ++i) out.dense_data[i] = static_cast<T>(abs_value((*this)[i]));
+            }
+            return out;
+        }
+
+        Mat<T> square() const { return power(T(2)); }
+
+        Mat<T> sqrt() const {
+            Mat<T> out(shape);
+            for (size_t i = 0; i < size(); ++i) out.dense_data[i] = sqrt_value((*this)[i]);
+            return out;
+        }
+
+        Mat<T> exp() const {
+            Mat<T> out(shape);
+            for (size_t i = 0; i < size(); ++i) out.dense_data[i] = exp_value((*this)[i]);
+            return out;
+        }
+
+        Mat<T> log() const {
+            Mat<T> out(shape);
+            for (size_t i = 0; i < size(); ++i) out.dense_data[i] = log_value((*this)[i]);
+            return out;
+        }
+
+        Mat<T> sin() const {
+            Mat<T> out(shape);
+            for (size_t i = 0; i < size(); ++i) out.dense_data[i] = sin_value((*this)[i]);
+            return out;
+        }
+
+        Mat<T> cos() const {
+            Mat<T> out(shape);
+            for (size_t i = 0; i < size(); ++i) out.dense_data[i] = cos_value((*this)[i]);
+            return out;
+        }
+
+        Mat<T> tan() const {
+            Mat<T> out(shape);
+            for (size_t i = 0; i < size(); ++i) out.dense_data[i] = tan_value((*this)[i]);
+            return out;
+        }
+
+        Mat<T> power(T exponent) const {
+            Mat<T> out(shape);
+            for (size_t i = 0; i < size(); ++i) out.dense_data[i] = pow_value((*this)[i], exponent);
+            return out;
+        }
 
         // 其他辅助函数
         Mat<Complex> fft() const {
@@ -695,7 +1096,7 @@ namespace np {
                     if (i < j) std::swap(x[i], x[j]);
                 }
                 for (size_t len = 2; len <= n; len <<= 1) {
-                    double ang = 2 * M_PI / len; Complex wlen(cos(ang), sin(ang));
+                    double ang = 2 * PI / len; Complex wlen(std::cos(ang), std::sin(ang));
                     for (size_t i = 0; i < n; i += len) {
                         Complex w(1);
                         for (size_t j = 0; j < len / 2; ++j) {
@@ -714,7 +1115,7 @@ namespace np {
         Mat<Complex> ifft() const { 
             Mat<T> a = *this; a.to_dense();
             std::vector<Complex> vec(a.dense_data.size());
-            for (size_t i = 0; i < size(); ++i) vec[i] = std::conj(static_cast<Complex>(a.dense_data[i]));
+            for (size_t i = 0; i < size(); ++i) vec[i] = conj_value(static_cast<Complex>(a.dense_data[i]));
             
             size_t n = vec.size();
             for (size_t i = 1, j = 0; i < n; ++i) {
@@ -722,7 +1123,7 @@ namespace np {
                 if (i < j) std::swap(vec[i], vec[j]);
             }
             for (size_t len = 2; len <= n; len <<= 1) {
-                double ang = 2 * M_PI / len; Complex wlen(cos(ang), sin(ang));
+                double ang = 2 * PI / len; Complex wlen(std::cos(ang), std::sin(ang));
                 for (size_t i = 0; i < n; i += len) {
                     Complex w(1);
                     for (size_t j = 0; j < len / 2; ++j) {
@@ -733,7 +1134,7 @@ namespace np {
             }
             
             Mat<Complex> res(std::array<size_t, 1>{vec.size()}); 
-            for (size_t i = 0; i < size(); ++i) res.dense_data[i] = std::conj(vec[i]) / static_cast<double>(size());
+            for (size_t i = 0; i < size(); ++i) res.dense_data[i] = conj_value(vec[i]) / static_cast<double>(size());
             return res;
         }
 
@@ -810,28 +1211,51 @@ namespace np {
             return res;
         }
 
+        static Mat full(const std::vector<size_t>& shape_value, T value) {
+            return Mat(shape_value, value);
+        }
+
+        static Mat zeros_like(const Mat& other) {
+            return Mat(other.shape, T(0));
+        }
+
+        static Mat ones_like(const Mat& other) {
+            return Mat(other.shape, T(1));
+        }
+
+        static Mat full_like(const Mat& other, T value) {
+            return Mat(other.shape, value);
+        }
+
+        static Mat where(const Mat<bool>& condition, const Mat& x, const Mat& y) {
+            assert(condition.shape == x.shape && x.shape == y.shape);
+            Mat out(x.shape);
+            for (size_t i = 0; i < x.size(); ++i) out.dense_data[i] = condition[i] ? x[i] : y[i];
+            return out;
+        }
+
+        static Mat vstack(const Mat& a, const Mat& b) {
+            return concatenate(a, b, 0);
+        }
+
+        static Mat hstack(const Mat& a, const Mat& b) {
+            return concatenate(a, b, 1);
+        }
+
         template<class Pred> Mat<T>& map(Pred&& pred) {
             if (is_sparse) to_dense();
-            if constexpr (ENABLE_PAR_EXECUTION) {
-                if (size() >= PAR_THRESHOLD) {
-                    std::for_each(std::execution::par_unseq, dense_data.begin(), dense_data.end(), [&](T& val) { val = pred(val); });
-                } else {
-                    std::for_each(dense_data.begin(), dense_data.end(), [&](T& val) { val = pred(val); });
-                }
-            } else {
-                std::for_each(dense_data.begin(), dense_data.end(), [&](T& val) { val = pred(val); });
-            }
+            parallel_for_chunks(size(), 1 << 18, [&](size_t begin, size_t end) {
+                for (size_t i = begin; i < end; ++i) dense_data[i] = pred(dense_data[i]);
+            }, BANDWIDTH_THREADS);
             return *this;
         }
 
         Mat<T> clip(T a_min, T a_max) const {
             Mat<T> res = *this;
             if (res.is_sparse) res.to_dense();
-            if constexpr (ENABLE_PAR_EXECUTION) {
-                std::for_each(std::execution::par_unseq, res.dense_data.begin(), res.dense_data.end(), [a_min, a_max](T& v) { v = std::clamp(v, a_min, a_max); });
-            } else {
-                std::for_each(res.dense_data.begin(), res.dense_data.end(), [a_min, a_max](T& v) { v = std::clamp(v, a_min, a_max); });
-            }
+            parallel_for_chunks(res.size(), 1 << 18, [&](size_t begin, size_t end) {
+                for (size_t i = begin; i < end; ++i) res.dense_data[i] = std::clamp(res.dense_data[i], a_min, a_max);
+            }, BANDWIDTH_THREADS);
             return res;
         }
 
@@ -874,7 +1298,81 @@ namespace np {
         template<size_t N, NumericType IntType> static Mat randint(IntType low, IntType high, const std::array<size_t, N>& shape) {
             Mat<T> res(shape); for (auto& v : res.dense_data) v = static_cast<T>(global_rng.randint<IntType>(low, high)); return res;
         }
+
+    private:
+        template<LazyArrayExpr Expr>
+        void assign_from_expr(const Expr& expr) {
+            shape = expr.shape_vec();
+            is_sparse = false;
+            sparse_data = CSRMatrix<T>();
+            dense_data.resize(expr.size());
+            parallel_for_chunks(expr.size(), 1 << 18, [&](size_t begin, size_t end) {
+                for (size_t i = begin; i < end; ++i) dense_data[i] = static_cast<T>(expr.eval_at(i));
+            }, BANDWIDTH_THREADS);
+        }
     };
+
+    template<LazyArrayExpr Expr>
+    void materialize_expr_into(const Expr& expr, typename Mat<typename Expr::value_type>::DenseStorage& out) {
+        using Value = typename Expr::value_type;
+        const size_t total = expr.size();
+        out.resize(total);
+        parallel_for_chunks(total, 1 << 18, [&](size_t begin, size_t end) {
+            for (size_t i = begin; i < end; ++i) out[i] = static_cast<Value>(expr.eval_at(i));
+        }, BANDWIDTH_THREADS);
+    }
+
+    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
+    requires std::is_same_v<typename Lhs::value_type, typename Rhs::value_type>
+    auto operator+(const Lhs& lhs, const Rhs& rhs) { return BinaryExpr<Lhs, Rhs, AddOp>(lhs, rhs); }
+
+    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
+    requires std::is_same_v<typename Lhs::value_type, typename Rhs::value_type>
+    auto operator-(const Lhs& lhs, const Rhs& rhs) { return BinaryExpr<Lhs, Rhs, SubOp>(lhs, rhs); }
+
+    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
+    requires std::is_same_v<typename Lhs::value_type, typename Rhs::value_type>
+    auto operator*(const Lhs& lhs, const Rhs& rhs) { return BinaryExpr<Lhs, Rhs, MulOp>(lhs, rhs); }
+
+    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
+    requires std::is_same_v<typename Lhs::value_type, typename Rhs::value_type>
+    auto operator/(const Lhs& lhs, const Rhs& rhs) { return BinaryExpr<Lhs, Rhs, DivOp>(lhs, rhs); }
+
+    template<LazyArrayExpr Expr, NumericType Scalar>
+    requires std::is_convertible_v<Scalar, typename Expr::value_type>
+    auto operator+(const Expr& expr, Scalar scalar) { return ScalarExpr<Expr, Scalar, AddOp>(expr, scalar); }
+
+    template<LazyArrayExpr Expr, NumericType Scalar>
+    requires std::is_convertible_v<Scalar, typename Expr::value_type>
+    auto operator-(const Expr& expr, Scalar scalar) { return ScalarExpr<Expr, Scalar, SubOp>(expr, scalar); }
+
+    template<LazyArrayExpr Expr, NumericType Scalar>
+    requires std::is_convertible_v<Scalar, typename Expr::value_type>
+    auto operator*(const Expr& expr, Scalar scalar) { return ScalarExpr<Expr, Scalar, MulOp>(expr, scalar); }
+
+    template<LazyArrayExpr Expr, NumericType Scalar>
+    requires std::is_convertible_v<Scalar, typename Expr::value_type>
+    auto operator/(const Expr& expr, Scalar scalar) { return ScalarExpr<Expr, Scalar, DivOp>(expr, scalar); }
+
+    template<NumericType Scalar, LazyArrayExpr Expr>
+    requires std::is_convertible_v<Scalar, typename Expr::value_type>
+    auto operator+(Scalar scalar, const Expr& expr) { return expr + scalar; }
+
+    template<NumericType Scalar, LazyArrayExpr Expr>
+    requires std::is_convertible_v<Scalar, typename Expr::value_type>
+    auto operator*(Scalar scalar, const Expr& expr) { return expr * scalar; }
+
+    template<NumericType Scalar, LazyArrayExpr Expr>
+    requires std::is_convertible_v<Scalar, typename Expr::value_type>
+    auto operator-(Scalar scalar, const Expr& expr) {
+        return LeftScalarExpr<Expr, Scalar, SubOp>(scalar, expr);
+    }
+
+    template<NumericType Scalar, LazyArrayExpr Expr>
+    requires std::is_convertible_v<Scalar, typename Expr::value_type>
+    auto operator/(Scalar scalar, const Expr& expr) {
+        return LeftScalarExpr<Expr, Scalar, DivOp>(scalar, expr);
+    }
 }
 
 
@@ -921,6 +1419,9 @@ void test_math_simd_par() {
 
     large_a += 5.0; 
     EXPECT_TRUE(large_a[999] == 6.0);
+
+    ndarray fused = (a + b * 2.0) / 5.0;
+    EXPECT_TRUE(std::abs(fused[0] - 1.0) < 1e-9 && std::abs(fused[3] - 1.6) < 1e-9);
 }
 
 void test_stats() {
@@ -985,6 +1486,11 @@ void test_utils() {
     ndarray large_a = ndarray::ones<1>({1000});
     large_a.map([](double v) { return v * 3.0; });
     EXPECT_TRUE(large_a[500] == 3.0);
+
+    auto zeros_like = ndarray::zeros_like(c);
+    auto ones_like = ndarray::ones_like(c);
+    auto full_like = ndarray::full_like(c, 7.0);
+    EXPECT_TRUE(zeros_like.sum() == 0.0 && ones_like.sum() == 5.0 && full_like[4] == 7.0);
 }
 
 void test_nan_inf() {
@@ -1010,6 +1516,67 @@ void test_random_fft() {
     auto inv_f = f.ifft();
     EXPECT_TRUE(std::abs(inv_f[0].real() - 1.0) < 1e-5);
     EXPECT_TRUE(std::abs(inv_f[2].real() - (-1.0)) < 1e-5);
+}
+
+void test_numpy_interfaces() {
+    ndarray a = {1.0, 4.0, 9.0, 16.0};
+    auto sqrt_a = a.sqrt();
+    auto log_exp = a.log().exp();
+    auto trig = ndarray{0.0, np::PI / 2.0}.sin();
+    EXPECT_TRUE(std::abs(sqrt_a[3] - 4.0) < 1e-9);
+    EXPECT_TRUE(std::abs(log_exp[2] - 9.0) < 1e-9);
+    EXPECT_TRUE(std::abs(trig[1] - 1.0) < 1e-9);
+
+    ndarray p = {1.0, 3.0, 2.0, 5.0};
+    EXPECT_TRUE(p.argmax() == 3 && p.argmin() == 0);
+    EXPECT_TRUE(std::abs(p.var() - 2.1875) < 1e-9);
+    EXPECT_TRUE(std::abs(p.std() - std::sqrt(2.1875)) < 1e-9);
+
+    auto casted = p.astype<int>();
+    EXPECT_TRUE(casted[1] == 3 && casted[3] == 5);
+
+    ndarray cond_base = {1.0, 0.0, 1.0, 0.0};
+    auto cond = cond_base.astype<bool>();
+    auto picked = ndarray::where(cond, ndarray::full(std::vector<size_t>{4}, 9.0), ndarray::full(std::vector<size_t>{4}, -1.0));
+    EXPECT_TRUE(picked[0] == 9.0 && picked[1] == -1.0 && picked[2] == 9.0 && picked[3] == -1.0);
+
+    ndarray left = {{1.0, 2.0}, {3.0, 4.0}};
+    ndarray right = {{5.0, 6.0}, {7.0, 8.0}};
+    auto stacked_v = ndarray::vstack(left, right);
+    auto stacked_h = ndarray::hstack(left, right);
+    EXPECT_TRUE(stacked_v.shape[0] == 4 && stacked_v.shape[1] == 2 && stacked_v[6] == 7.0);
+    EXPECT_TRUE(stacked_h.shape[0] == 2 && stacked_h.shape[1] == 4 && stacked_h[3] == 6.0);
+
+    auto flat = left.ravel();
+    EXPECT_TRUE(flat.ndim() == 1 && flat.size() == 4 && flat[2] == 3.0);
+
+    auto bools = ndarray{1.0, 1.0, 0.0}.astype<bool>();
+    EXPECT_TRUE(bools.any() == true && bools.all() == false);
+}
+
+void test_lazy_eval() {
+    ndarray a = {1.0, 2.0, 3.0, 4.0};
+    ndarray b = {5.0, 6.0, 7.0, 8.0};
+    ndarray c = {2.0, 2.0, 2.0, 2.0};
+
+    auto expr = a + b * 2.0 - c / 2.0;
+    EXPECT_TRUE(expr.size() == 4);
+    EXPECT_TRUE(std::abs(expr[0] - 10.0) < 1e-9 && std::abs(expr[3] - 19.0) < 1e-9);
+
+    ndarray materialized = expr;
+    EXPECT_TRUE(std::abs(materialized[1] - 13.0) < 1e-9 && std::abs(materialized[2] - 16.0) < 1e-9);
+}
+
+void test_custom_complex() {
+    Complex z1(3.0, 4.0);
+    Complex z2(1.0, -2.0);
+    auto sum = z1 + z2;
+    auto product = z1 * z2;
+    auto conj = np::conj_value(z1);
+    EXPECT_TRUE(sum.real() == 4.0 && sum.imag() == 2.0);
+    EXPECT_TRUE(product.real() == 11.0 && product.imag() == -2.0);
+    EXPECT_TRUE(std::abs(np::abs_value(z1) - 5.0) < 1e-9);
+    EXPECT_TRUE(conj.real() == 3.0 && conj.imag() == -4.0);
 }
 
 // ==================== 性能 Benchmark ====================
@@ -1091,7 +1658,7 @@ void benchmark_performance() {
 }
 
 int main() {
-    std::cout << "===== C++ 20 Scientific Library Suite (With <execution> Par-Accel) =====" << std::endl;
+    std::cout << "===== C++ 20 Scientific Library Suite (Custom Parallel Backend) =====" << std::endl;
     RUN_TEST(test_init);
     RUN_TEST(test_math_simd_par);
     RUN_TEST(test_stats);
@@ -1100,6 +1667,9 @@ int main() {
     RUN_TEST(test_utils);
     RUN_TEST(test_nan_inf);
     RUN_TEST(test_random_fft);
+    RUN_TEST(test_numpy_interfaces);
+    RUN_TEST(test_lazy_eval);
+    RUN_TEST(test_custom_complex);
 
     std::cout << "\n===== Test Summary =====" << std::endl;
     std::cout << "Total Assertions: " << total << " | Passed: " << passed << std::endl;
