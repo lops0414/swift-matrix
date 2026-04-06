@@ -194,6 +194,10 @@ namespace np {
             size_t threads = matmul_threads;
         };
 
+        struct alignas(64) TransposeTuning {
+            size_t threads = bandwidth_threads;
+        };
+
         struct alignas(64) DotTuning {
             size_t threads = dot_threads;
             size_t min_chunk = 1 << 18;
@@ -223,6 +227,17 @@ namespace np {
         template<typename T>
         void set_runtime_matmul_tuning(const MatmulTuning& tuning) {
             runtime_matmul_tuning<T>() = tuning;
+        }
+
+        template<typename T>
+        TransposeTuning& runtime_transpose_tuning() {
+            static TransposeTuning tuning{};
+            return tuning;
+        }
+
+        template<typename T>
+        void set_runtime_transpose_tuning(const TransposeTuning& tuning) {
+            runtime_transpose_tuning<T>() = tuning;
         }
 
         template<typename T>
@@ -1681,14 +1696,15 @@ namespace np {
             const T* A_ptr = vec_a;
             T* C_ptr = C.dense_data.data();
             const auto tuning = detail::runtime_matmul_tuning<T>();
+            const auto transpose_tuning = detail::runtime_transpose_tuning<T>();
 
             if constexpr (std::is_same_v<T, U>) {
-                auto b_transposed = transpose_dense(vec_b, n, p, tuning.threads);
+                auto b_transposed = transpose_dense(vec_b, n, p, transpose_tuning.threads);
                 dense_blocked_matmul(A_ptr, b_transposed.data(), C_ptr, m, n, p, tuning);
             } else {
                 std::vector<T> b_cast(rhs.size());
                 for (size_t i = 0; i < rhs.size(); ++i) b_cast[i] = static_cast<T>(vec_b[i]);
-                auto b_transposed = transpose_dense(b_cast.data(), n, p, tuning.threads);
+                auto b_transposed = transpose_dense(b_cast.data(), n, p, transpose_tuning.threads);
                 dense_blocked_matmul(A_ptr, b_transposed.data(), C_ptr, m, n, p, tuning);
             }
             return C;
@@ -2220,6 +2236,11 @@ namespace {
         double milliseconds = std::numeric_limits<double>::max();
     };
 
+    struct TransposeSweepResult {
+        np::detail::TransposeTuning tuning;
+        double milliseconds = std::numeric_limits<double>::max();
+    };
+
     struct DotSweepResult {
         np::detail::DotTuning tuning;
         double milliseconds = std::numeric_limits<double>::max();
@@ -2239,6 +2260,36 @@ namespace {
         return values;
     }
 
+    TransposeSweepResult benchmark_transpose_tuning(size_t matrix_size) {
+        using clock_type = std::chrono::steady_clock;
+        const auto& hw = np::detail::hardware_info();
+        std::vector<size_t> thread_candidates;
+        for (size_t candidate : {size_t(4), size_t(6), size_t(8), size_t(12), hw.logical_cores / 2}) {
+            candidate = std::clamp(candidate, size_t(1), hw.logical_cores);
+            if (std::find(thread_candidates.begin(), thread_candidates.end(), candidate) == thread_candidates.end()) {
+                thread_candidates.push_back(candidate);
+            }
+        }
+
+        std::vector<double> rhs(matrix_size * matrix_size, 2.0);
+        TransposeSweepResult best;
+        std::cout << "\n[transpose microbenchmark] dedicated thread sweep on " << matrix_size << " x " << matrix_size << "\n";
+        for (size_t threads : thread_candidates) {
+            auto start = clock_type::now();
+            auto transposed = np::transpose_dense(rhs.data(), matrix_size, matrix_size, threads);
+            benchmark_sink += transposed[0] + transposed.back();
+            const double elapsed = std::chrono::duration<double, std::milli>(clock_type::now() - start).count();
+            if (elapsed < best.milliseconds) {
+                best = {np::detail::TransposeTuning{threads}, elapsed};
+            }
+        }
+
+        std::cout << "    best threads=" << best.tuning.threads
+                  << ", time=" << std::fixed << std::setprecision(2) << best.milliseconds << " ms\n\n";
+        np::detail::set_runtime_transpose_tuning<double>(best.tuning);
+        return best;
+    }
+
     MatmulSweepResult benchmark_matmul_tuning(size_t matrix_size) {
         using clock_type = std::chrono::steady_clock;
         const auto base = np::detail::make_cache_aware_matmul_tuning<double>();
@@ -2256,7 +2307,8 @@ namespace {
 
         std::vector<double> lhs(matrix_size * matrix_size, 1.0);
         std::vector<double> rhs(matrix_size * matrix_size, 2.0);
-        auto rhs_transposed = np::transpose_dense(rhs.data(), matrix_size, matrix_size);
+        const auto transpose_tuning = np::detail::runtime_transpose_tuning<double>();
+        auto rhs_transposed = np::transpose_dense(rhs.data(), matrix_size, matrix_size, transpose_tuning.threads);
         std::vector<double> out(matrix_size * matrix_size, 0.0);
 
         MatmulSweepResult best;
@@ -2291,7 +2343,7 @@ namespace {
         using clock_type = std::chrono::steady_clock;
         const auto& hw = np::detail::hardware_info();
         std::vector<size_t> thread_candidates;
-        for (size_t candidate : {size_t(8), size_t(10), size_t(12), size_t(16), hw.logical_cores}) {
+        for (size_t candidate : {size_t(8), size_t(10), size_t(12), size_t(16)}) {
             candidate = std::clamp(candidate, size_t(1), hw.logical_cores);
             if (std::find(thread_candidates.begin(), thread_candidates.end(), candidate) == thread_candidates.end()) {
                 thread_candidates.push_back(candidate);
@@ -2329,6 +2381,7 @@ namespace {
 
 namespace np::config {
     inline bool benchmark_matmul_tuning(size_t matrix_size) {
+        ::benchmark_transpose_tuning(matrix_size);
         ::benchmark_matmul_tuning(matrix_size);
         return true;
     }
@@ -2340,7 +2393,7 @@ namespace np::config {
 
     inline volatile bool autotune_bootstrap = [] {
         const bool matmul_done = benchmark_matmul_tuning(1000);
-        const bool dot_done = benchmark_dot_tuning(50'000'000);
+        const bool dot_done = benchmark_dot_tuning(std::min<size_t>(8'000'000, std::max<size_t>(2'000'000, np::detail::hardware_info().l3_bytes / sizeof(double) * 2)));
         std::atomic_signal_fence(std::memory_order_seq_cst);
         return matmul_done && dot_done;
     }();
@@ -2671,7 +2724,6 @@ void benchmark_performance() {
     // [测试 3: 50,000,000 元素内积]
     {
         size_t N = 50'000'000;
-        np::config::benchmark_dot_tuning(N);
         std::vector<double> vec_a(N, 1.0), vec_b(N, 2.0);
         np::Mat<double> mat_a(std::array<size_t, 1>{N}, 1.0);
         np::Mat<double> mat_b(std::array<size_t, 1>{N}, 2.0);
