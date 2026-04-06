@@ -84,6 +84,11 @@ namespace np {
     }
 
     namespace types {
+        struct Complex;
+
+        template<typename T>
+        concept NumericType = std::is_arithmetic_v<T> || std::is_same_v<T, Complex>;
+
         enum class PrecisionMode { FLOAT, DOUBLE, LONG_DOUBLE };
 
         struct Complex {
@@ -655,9 +660,12 @@ namespace np {
     using detail::sin_value;
     using detail::sqrt_value;
     using detail::tan_value;
+    using types::NumericType;
 
-    template<typename T>
-    concept NumericType = std::is_arithmetic_v<T> || std::is_same_v<T, Complex>;
+    template<NumericType T>
+    class Mat;
+
+    namespace detail {
 
     template<typename T, typename U>
     bool operator==(const NoInitAllocator<T>& lhs, const NoInitAllocator<U>& rhs) noexcept { return lhs.resource->is_equal(*rhs.resource); }
@@ -1377,9 +1385,6 @@ namespace np {
         else return abs_value(val) > overflow_threshold;
     }
 
-    template<NumericType T>
-    class Mat;
-
     template<typename T>
     struct is_mat : std::false_type {};
 
@@ -1733,7 +1738,63 @@ namespace np {
             }
         }
     };
-    static RNG global_rng;
+    inline RNG global_rng;
+
+    } // namespace detail
+
+    using detail::AddOp;
+    using detail::BinaryExpr;
+    using detail::BoolBinaryExpr;
+    using detail::BoolLeftScalarExpr;
+    using detail::BoolScalarExpr;
+    using detail::BoolUnaryExpr;
+    using detail::CompareKind;
+    using detail::CompareOp;
+    using detail::DivOp;
+    using detail::ExprStorage;
+    using detail::LazyArrayExpr;
+    using detail::LeftScalarExpr;
+    using detail::LogicalAndOp;
+    using detail::LogicalNotOp;
+    using detail::LogicalOrOp;
+    using detail::LogicalXorOp;
+    using detail::MulOp;
+    using detail::ScalarExpr;
+    using detail::SubOp;
+    using detail::access_expr_storage;
+    using detail::_isinf;
+    using detail::_isnan;
+    using detail::dense_add;
+    using detail::dense_add_scalar;
+    using detail::dense_add_scalar_inplace;
+    using detail::dense_blocked_matmul;
+    using detail::dense_div;
+    using detail::dense_div_scalar;
+    using detail::dense_div_scalar_inplace;
+    using detail::dense_expr_kernel;
+    using detail::dense_left_div_scalar;
+    using detail::dense_left_sub_scalar;
+    using detail::dense_matmul_dispatch;
+    using detail::dense_mul;
+    using detail::dense_mul_scalar;
+    using detail::dense_mul_scalar_inplace;
+    using detail::dense_scalar_apply;
+    using detail::dense_sub;
+    using detail::dense_sub_scalar;
+    using detail::dense_sub_scalar_inplace;
+    using detail::dense_expr_ptr_or_null;
+    using detail::dot_unrolled;
+    using detail::global_rng;
+    using detail::is_mat;
+    using detail::is_mat_v;
+    using detail::is_overflow;
+    using detail::make_expr_storage;
+    using detail::parallel_for_chunks;
+    using detail::parallel_reduce_chunks;
+    using detail::simd_traits;
+    using detail::transpose_dense;
+    using detail::transpose_dense_into;
+    using detail::worker_count;
 
     // ==================== 2. CSR 稀疏矩阵 ====================
     template<NumericType T>
