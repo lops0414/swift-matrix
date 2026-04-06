@@ -25,3 +25,7 @@ if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
         $<$<CONFIG:RelWithDebInfo>:-march=native>
         )
 endif()
+
+if (MSVC)
+    target_compile_options(matrix PRIVATE /utf-8)
+endif()

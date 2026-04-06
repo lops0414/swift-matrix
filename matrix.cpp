@@ -1394,6 +1394,21 @@ namespace np {
     template<typename T>
     inline constexpr bool is_mat_v = is_mat<std::decay_t<T>>::value;
 
+        template<typename T>
+        struct is_initializer_list : std::false_type {};
+
+        template<typename T>
+        struct is_initializer_list<std::initializer_list<T>> : std::true_type {};
+
+        template<typename Shape>
+        concept ShapeContainer = requires(const std::remove_cvref_t<Shape>& shape_like) {
+                typename std::remove_cvref_t<Shape>::value_type;
+                shape_like.begin();
+                shape_like.end();
+        } && std::is_integral_v<typename std::remove_cvref_t<Shape>::value_type>
+            && !is_initializer_list<std::remove_cvref_t<Shape>>::value
+            && !is_mat_v<std::remove_cvref_t<Shape>>;
+
     template<typename Operand>
     using ExprStorage = std::conditional_t<is_mat_v<Operand>, std::reference_wrapper<const std::decay_t<Operand>>, std::decay_t<Operand>>;
 
@@ -1879,8 +1894,8 @@ namespace np {
         using dtype = T;
         using DenseStorage = std::vector<T, NoInitAllocator<T>>;
 
-        template<size_t N>
-        static Mat uninitialized(const std::array<size_t, N>& s, PrecisionMode mode = PrecisionMode::DOUBLE) {
+        template<std::size_t Rank>
+        static Mat uninitialized(const std::array<size_t, Rank>& s, PrecisionMode mode = PrecisionMode::DOUBLE) {
             return uninitialized(std::vector<size_t>(s.begin(), s.end()), mode);
         }
 
@@ -1910,8 +1925,8 @@ namespace np {
         }
 
         // 支持 std::array 构造
-        template<size_t N>
-        Mat(const std::array<size_t, N>& s, T val = T(0), PrecisionMode mode = PrecisionMode::DOUBLE) {
+        template<std::size_t Rank>
+        Mat(const std::array<size_t, Rank>& s, T val = T(0), PrecisionMode mode = PrecisionMode::DOUBLE) {
             shape.assign(s.begin(), s.end());
             size_t total = std::accumulate(s.begin(), s.end(), 1UL, std::multiplies<>());
             dense_data.assign(total, val);
@@ -2026,7 +2041,8 @@ namespace np {
             return res;
         }
 
-        template<size_t N> Mat<T> reshape(const std::array<size_t, N>& new_shape) const {
+        template<std::size_t Rank>
+        Mat<T> reshape(const std::array<size_t, Rank>& new_shape) const {
             Mat<T> res = *this;
             if (res.is_sparse) res.to_dense();
             res.shape.assign(new_shape.begin(), new_shape.end());
@@ -2831,8 +2847,8 @@ namespace np {
             return res;
         }
         
-        template<size_t N> static Mat zeros(const std::array<size_t, N>& shape) { return Mat(shape, T(0)); }
-        template<size_t N> static Mat ones(const std::array<size_t, N>& shape) { return Mat(shape, T(1)); }
+        template<std::size_t Rank> static Mat zeros(const std::array<size_t, Rank>& shape) { return Mat(shape, T(0)); }
+        template<std::size_t Rank> static Mat ones(const std::array<size_t, Rank>& shape) { return Mat(shape, T(1)); }
         
         static Mat eye(size_t n) {
             Mat<T> res(std::array<size_t, 2>{n, n}, T(0));
@@ -2988,13 +3004,13 @@ namespace np {
             return fillna(cnt > 0 ? (m / static_cast<T>(cnt)) : T(0));
         }
 
-        template<size_t N> static Mat rand(const std::array<size_t, N>& shape) {
+        template<std::size_t Rank> static Mat rand(const std::array<size_t, Rank>& shape) {
             Mat<T> res = Mat<T>::uninitialized(shape); for (auto& v : res.dense_data) v = global_rng.rand<T>(); return res;
         }
-        template<size_t N> static Mat randn(const std::array<size_t, N>& shape) {
+        template<std::size_t Rank> static Mat randn(const std::array<size_t, Rank>& shape) {
             Mat<T> res = Mat<T>::uninitialized(shape); for (auto& v : res.dense_data) v = global_rng.randn<T>(); return res;
         }
-        template<size_t N, NumericType IntType> static Mat randint(IntType low, IntType high, const std::array<size_t, N>& shape) {
+        template<std::size_t Rank, NumericType IntType> static Mat randint(IntType low, IntType high, const std::array<size_t, Rank>& shape) {
             Mat<T> res = Mat<T>::uninitialized(shape); for (auto& v : res.dense_data) v = static_cast<T>(global_rng.randint<IntType>(low, high)); return res;
         }
 
