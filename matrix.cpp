@@ -920,6 +920,112 @@ void test_random_fft() {
     EXPECT_TRUE(std::abs(inv_f[2].real() - (-1.0)) < 1e-5);
 }
 
+#include <chrono>
+
+void benchmark_performance() {
+    std::cout << "\n======================================================\n";
+    std::cout << "🚀 PERFORMANCE BENCHMARK: std::vector vs np::Mat 🚀\n";
+    std::cout << "======================================================\n";
+
+    using namespace std::chrono;
+
+    // ---------------------------------------------------------
+    // 测试 1: 海量元素逐项加法 (50,000,000 个元素, 约占 400MB 内存)
+    // ---------------------------------------------------------
+    {
+        size_t N = 50'000'000;
+        std::vector<double> vec_a(N, 1.0), vec_b(N, 2.0), vec_c(N, 0.0);
+        np::Mat<double> mat_a(std::array<size_t, 1>{N}, 1.0);
+        np::Mat<double> mat_b(std::array<size_t, 1>{N}, 2.0);
+
+        // [传统 std::vector]
+        auto start = high_resolution_clock::now();
+        for (size_t i = 0; i < N; ++i) {
+            vec_c[i] = vec_a[i] + vec_b[i];
+        }
+        auto end = high_resolution_clock::now();
+        double time_naive = duration<double, std::milli>(end - start).count();
+
+        // [我们的 np::Mat (SIMD + Par_unseq)]
+        start = high_resolution_clock::now();
+        auto mat_c = mat_a + mat_b;
+        end = high_resolution_clock::now();
+        double time_np = duration<double, std::milli>(end - start).count();
+
+        std::cout << "[1] Element-wise Add (N = 50,000,000)\n";
+        std::cout << "    - std::vector (串行)     : " << std::fixed << std::setprecision(2) << time_naive << " ms\n";
+        std::cout << "    - np::Mat   (并行+SIMD)  : " << time_np << " ms\n";
+        std::cout << "    🔥 Speedup (加速比)      : " << time_naive / time_np << "x\n\n";
+    }
+
+    // ---------------------------------------------------------
+    // 测试 2: 大规模矩阵乘法 (1000 x 1000)
+    // ---------------------------------------------------------
+    {
+        size_t M = 1000; 
+        std::vector<double> vec_a(M * M, 1.0), vec_b(M * M, 2.0), vec_c(M * M, 0.0);
+        np::Mat<double> mat_a(std::array<size_t, 2>{M, M}, 1.0);
+        np::Mat<double> mat_b(std::array<size_t, 2>{M, M}, 2.0);
+
+        // [传统 std::vector] - 为了公平，这里也使用缓存友好的 i,k,j 遍历顺序
+        auto start = high_resolution_clock::now();
+        for (size_t i = 0; i < M; ++i) {
+            for (size_t k = 0; k < M; ++k) {
+                double A_ik = vec_a[i * M + k];
+                for (size_t j = 0; j < M; ++j) {
+                    vec_c[i * M + j] += A_ik * vec_b[k * M + j];
+                }
+            }
+        }
+        auto end = high_resolution_clock::now();
+        double time_naive = duration<double, std::milli>(end - start).count();
+
+        // [我们的 np::Mat (Par_unseq 多核并发行处理)]
+        start = high_resolution_clock::now();
+        auto mat_c = mat_a.matmul(mat_b);
+        end = high_resolution_clock::now();
+        double time_np = duration<double, std::milli>(end - start).count();
+
+        std::cout << "[2] Matrix Multiplication (1000 x 1000)\n";
+        std::cout << "    - std::vector (单核串行) : " << time_naive << " ms\n";
+        std::cout << "    - np::Mat   (多核并行)   : " << time_np << " ms\n";
+        std::cout << "    🔥 Speedup (加速比)      : " << time_naive / time_np << "x\n\n";
+    }
+
+    // ---------------------------------------------------------
+    // 测试 3: 海量元素内积/规约 (50,000,000 元素)
+    // ---------------------------------------------------------
+    {
+        size_t N = 50'000'000;
+        std::vector<double> vec_a(N, 1.0), vec_b(N, 2.0);
+        np::Mat<double> mat_a(std::array<size_t, 1>{N}, 1.0);
+        np::Mat<double> mat_b(std::array<size_t, 1>{N}, 2.0);
+
+        // [传统 std::vector] 
+        auto start = high_resolution_clock::now();
+        double res_naive = 0;
+        for (size_t i = 0; i < N; ++i) {
+            res_naive += vec_a[i] * vec_b[i];
+        }
+        auto end = high_resolution_clock::now();
+        double time_naive = duration<double, std::milli>(end - start).count();
+
+        // [我们的 np::Mat (执行策略 transform_reduce)]
+        start = high_resolution_clock::now();
+        double res_np = mat_a.dot(mat_b);
+        end = high_resolution_clock::now();
+        double time_np = duration<double, std::milli>(end - start).count();
+
+        // 避免编译器优化掉结果
+        if(res_naive != res_np) std::cerr << "Warning: Results mismatch!\n";
+
+        std::cout << "[3] Dot Product / Reduction (N = 50,000,000)\n";
+        std::cout << "    - std::vector (单核累加) : " << time_naive << " ms\n";
+        std::cout << "    - np::Mat   (多核规约)   : " << time_np << " ms\n";
+        std::cout << "    🔥 Speedup (加速比)      : " << time_naive / time_np << "x\n\n";
+    }
+}
+
 int main() {
     std::cout << "===== C++ 20 Scientific Library Suite (With <execution> Par-Accel) =====" << std::endl;
     RUN_TEST(test_init);
@@ -930,12 +1036,17 @@ int main() {
     RUN_TEST(test_utils);
     RUN_TEST(test_nan_inf);
     RUN_TEST(test_random_fft);
-
     std::cout << "\n===== Test Summary =====" << std::endl;
     std::cout << "Total Assertions: " << total << " | Passed: " << passed << std::endl;
     std::cout << "Pass Rate: " << (passed == total ? "100%" : std::to_string((double)passed / total * 100) + "%") << std::endl;
     if (passed == total) std::cout << "🎉 ALL TESTS PASSED SUCCESSFULLY!" << std::endl;
     else std::cout << "❌ SOME TESTS FAILED!" << std::endl;
+
+    std::cout << "===== C++ 20 Scientific Library Suite (With <execution> Par-Accel) =====" << std::endl;
+    // ... 前面的测试
+    
+    // 👇 新增调用
+    benchmark_performance(); 
 
     return passed == total ? 0 : 1;
 }

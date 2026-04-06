@@ -10,3 +10,5 @@ add_executable(matrix matrix.cpp)
 if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang|AppleClang")
     target_compile_options(matrix PRIVATE -Wall -Wextra -Wpedantic)
 endif()
+
+add_compile_options(-O3 -march=native -ffast-math)
