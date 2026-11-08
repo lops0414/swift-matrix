@@ -1,0 +1,142 @@
+#pragma once
+#ifndef LIBCMAES_EIGENMVN_HPP
+#define LIBCMAES_EIGENMVN_HPP
+
+#include <libcmaes/eo_matrix.hpp>
+
+#include <cmath>
+#include <random>
+#include <stdexcept>
+
+namespace libcmaes {
+
+// Multivariate normal sampler, ported from libcmaes' EigenMultivariateNormal.
+// The eigendecomposition path uses np::symmetric_eigen (Jacobi).
+class EigenMultivariateNormal {
+public:
+    explicit EigenMultivariateNormal(const bool& use_cholesky = false,
+        const uint64_t& seed = std::mt19937::default_seed)
+        : _use_cholesky(use_cholesky), _rng(static_cast<uint32_t>(seed)) {}
+
+    EigenMultivariateNormal(const dVec& mean, const dMat& covar,
+        const bool& use_cholesky = false,
+        const uint64_t& seed = std::mt19937::default_seed)
+        : _use_cholesky(use_cholesky), _rng(static_cast<uint32_t>(seed)) {
+        setMean(mean);
+        setCovar(covar);
+    }
+
+    void setMean(const dVec& mean) { _mean = mean; }
+
+    void set_covar(const dMat& covar) { setCovar(covar); }
+    void set_transform(const dMat& transform) { _transform = transform; }
+
+    void setCovar(const dMat& covar) {
+        dMat covariance = covar;
+        if (covariance.ndim() < 2 || covariance.shape[1] == 1) {
+            // Separable CMA-ES stores a diagonal vector (or an n x 1 column).
+            covariance = diag_mat(covariance.ndim() < 2 ? covariance : column(covariance, 0));
+        }
+        _covar = covariance;
+        if (_use_cholesky) {
+            if (!cholesky_lower(covariance, _transform)) {
+                throw std::runtime_error("Failed computing the Cholesky decomposition. Use solver instead");
+            }
+        }
+        else {
+            _eigenSolver = np::symmetric_eigen(covariance);
+            _transform = _eigenSolver.vectors;
+            const int n = static_cast<int>(_eigenSolver.values.size());
+            for (int col = 0; col < n; ++col) {
+                const double scale = std::sqrt(std::max(0.0, _eigenSolver.values.dense_data[col]));
+                for (int row = 0; row < n; ++row) {
+                    mat_at(_transform, row, col) *= scale;
+                }
+            }
+        }
+    }
+
+    dMat samples(int nn, double factor) {
+        const int dimension = rows(_mean);
+        const dMat standard = standard_normal(dimension, nn);
+        dMat result = matmul(_transform, standard);
+        for (int col = 0; col < nn; ++col) {
+            for (int row = 0; row < dimension; ++row) {
+                mat_at(result, row, col) = mat_at(result, row, col) * factor + _mean.dense_data[row];
+            }
+        }
+        return result;
+    }
+
+    dMat samples_ind(int nn, double factor) {
+        const int dimension = rows(_mean);
+        if (_transform.ndim() == 2 && _transform.shape[1] == static_cast<std::size_t>(dimension)) {
+            return samples(nn, factor);
+        }
+        dMat result = standard_normal(dimension, nn);
+        for (int col = 0; col < nn; ++col) {
+            for (int row = 0; row < dimension; ++row) {
+                const double scale = _transform.shape.empty() ? 1.0 : _transform.dense_data[row];
+                mat_at(result, row, col) = mat_at(result, row, col) * factor * scale + _mean.dense_data[row];
+            }
+        }
+        return result;
+    }
+
+    dMat samples_ind(int nn) {
+        dMat result = standard_normal(rows(_mean), nn);
+        return result;
+    }
+
+    dMat inverse_sqrt() const { return np::inverse_sqrt_symmetric(_covar); }
+    dMat sqrt_operator() const { return np::sqrt_symmetric(_covar); }
+
+    const dVec& eigenvalues() const { return _eigenSolver.values; }
+    const dMat& eigenvectors() const { return _eigenSolver.vectors; }
+    const dMat& transform() const { return _transform; }
+    const dMat& covar() const { return _covar; }
+
+    dMat standard_normal(int dimension, int count) {
+        dMat result = zero_mat(dimension, count);
+        for (int col = 0; col < count; ++col) {
+            for (int row = 0; row < dimension; ++row) {
+                mat_at(result, row, col) = _normal(_rng);
+            }
+        }
+        return result;
+    }
+
+public:
+    np::SymmetricEigen _eigenSolver;
+
+private:
+    static bool cholesky_lower(const dMat& matrix, dMat& lower) {
+        const int n = rows(matrix);
+        lower = zero_mat(n, n);
+        for (int row = 0; row < n; ++row) {
+            for (int col = 0; col <= row; ++col) {
+                double sum = mat_at(matrix, row, col);
+                for (int k = 0; k < col; ++k) sum -= mat_at(lower, row, k) * mat_at(lower, col, k);
+                if (row == col) {
+                    if (sum <= 0.0) return false;
+                    mat_at(lower, row, col) = std::sqrt(sum);
+                }
+                else {
+                    mat_at(lower, row, col) = sum / mat_at(lower, col, col);
+                }
+            }
+        }
+        return true;
+    }
+
+    dVec _mean;
+    dMat _covar;
+    dMat _transform;
+    bool _use_cholesky = false;
+    std::mt19937 _rng;
+    std::normal_distribution<double> _normal{ 0.0, 1.0 };
+};
+
+} // namespace libcmaes
+
+#endif // LIBCMAES_EIGENMVN_HPP

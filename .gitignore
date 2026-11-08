@@ -1,1 +1,11 @@
 build
+build-*/
+.vs/
+*.obj
+*.exe
+*.pdb
+*.ilk
+*.user
+CMakeUserPresets.json
+# Read-only third-party reference; not part of the build
+reference/

@@ -1,0 +1,18 @@
+---
+description: swift-matrix 项目强制规则（C++20 / RAII / 宽指令集 / console+aver 测试 / cma-es 1:1 移植）
+alwaysApply: true
+---
+
+# swift-matrix 规则速览
+
+完整规则见仓库根目录 [AGENTS.md](../../AGENTS.md)。以下为不可违反的硬性约束：
+
+1. **C++20 + RAII**：禁止裸 `new/delete/malloc/free`；资源用 `std::unique_ptr`、容器、`std::ofstream` 等管理；遵循 Rule of Zero/Five。
+2. **CMake 必须开启 x86 宽指令集**：`NP_SIMD_ARCH` 默认 `avx2`，`NP_REQUIRE_WIDE_SIMD` 默认 `ON`；MSVC 使用 `/arch:AVX2`（或 `/arch:AVX512`），GCC/Clang 使用 `-mavx2 -mfma`。不得删除 `include/np/matrix.hpp` 中 `simd_traits<double>::vec_size >= 4` 的 `static_assert`。
+3. **测试只允许使用 `deps/` 工具**：
+   - `utils::console("...", ...).wait()` 做异步日志；
+   - `aver::verify(condition, "描述")` 做断言；
+   - 禁止 `assert`、`EXPECT_TRUE`、手写 abort、测试中的 `std::cout/printf`。
+4. **测试覆盖所有内容**：新增库功能、每个 CMA-ES 算法分支、停止条件、边界/缩放、协方差更新、特征分解与采样器都要有 `aver::verify` 测试，并能通过 `ctest --test-dir build-avx2 -C Release --output-on-failure`。
+5. **cma-es 1:1 移植**：保持 `libcmaes` 命名空间、类名、方法名、算法枚举值；公式与 `reference/cma-es/src/*.cc` 对齐；底层只用 `np::Mat`，不得引入 Eigen；`reference/` 只读。
+6. **中文交付**：注释、文档、回复使用中文；构建结果必须报告 SIMD 宽度、命令与测试结论。
