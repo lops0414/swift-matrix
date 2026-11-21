@@ -164,6 +164,61 @@ export template<typename T>
         }
 
 
+export inline std::vector<size_t> compute_strides(const std::vector<size_t>& shape) {
+            std::vector<size_t> strides(shape.size(), 1);
+            size_t stride = 1;
+            for (size_t i = shape.size(); i-- > 0;) {
+                strides[i] = stride;
+                stride *= shape[i];
+            }
+            return strides;
+        }
+
+export inline std::vector<size_t> broadcast_shape(const std::vector<size_t>& lhs, const std::vector<size_t>& rhs) {
+            const size_t dims = std::max(lhs.size(), rhs.size());
+            std::vector<size_t> out(dims, 1);
+            for (size_t offset = 0; offset < dims; ++offset) {
+                const size_t lhs_dim = offset < dims - lhs.size() ? 1 : lhs[offset - (dims - lhs.size())];
+                const size_t rhs_dim = offset < dims - rhs.size() ? 1 : rhs[offset - (dims - rhs.size())];
+                assert(lhs_dim == rhs_dim || lhs_dim == 1 || rhs_dim == 1);
+                out[offset] = std::max(lhs_dim, rhs_dim);
+            }
+            return out;
+        }
+
+export inline size_t broadcast_offset(size_t flat_index,
+            const std::vector<size_t>& out_shape,
+            const std::vector<size_t>& out_strides,
+            const std::vector<size_t>& operand_shape,
+            const std::vector<size_t>& operand_strides) {
+            if (operand_shape == out_shape) return flat_index;
+            const size_t dims = out_shape.size();
+            const size_t operand_dims = operand_shape.size();
+            size_t offset = 0;
+            for (size_t dim = 0; dim < dims; ++dim) {
+                const size_t coord = (flat_index / out_strides[dim]) % out_shape[dim];
+                if (dim < dims - operand_dims) continue;
+                const size_t operand_dim = dim - (dims - operand_dims);
+                if (operand_shape[operand_dim] != 1) offset += coord * operand_strides[operand_dim];
+            }
+            return offset;
+        }
+
+export inline std::vector<size_t> unravel_index(size_t flat_index, const std::vector<size_t>& shape) {
+            const auto strides = compute_strides(shape);
+            std::vector<size_t> coords(shape.size(), 0);
+            for (size_t dim = 0; dim < shape.size(); ++dim) coords[dim] = (flat_index / strides[dim]) % shape[dim];
+            return coords;
+        }
+
+export inline size_t ravel_index(const std::vector<size_t>& coords, const std::vector<size_t>& shape) {
+            const auto strides = compute_strides(shape);
+            size_t flat = 0;
+            for (size_t dim = 0; dim < shape.size(); ++dim) flat += coords[dim] * strides[dim];
+            return flat;
+        }
+
+
 export namespace kernel {
         inline size_t parse_cache_size_bytes(const std::string& raw_value) {
             if (raw_value.empty()) return 0;
@@ -561,60 +616,6 @@ export namespace kernel {
             IndexSpec(indexing::new_axis_t axis) : value(axis) {}
             IndexSpec(indexing::ellipsis_t dots) : value(dots) {}
         };
-
-        inline std::vector<size_t> compute_strides(const std::vector<size_t>& shape) {
-            std::vector<size_t> strides(shape.size(), 1);
-            size_t stride = 1;
-            for (size_t i = shape.size(); i-- > 0;) {
-                strides[i] = stride;
-                stride *= shape[i];
-            }
-            return strides;
-        }
-
-        inline std::vector<size_t> broadcast_shape(const std::vector<size_t>& lhs, const std::vector<size_t>& rhs) {
-            const size_t dims = std::max(lhs.size(), rhs.size());
-            std::vector<size_t> out(dims, 1);
-            for (size_t offset = 0; offset < dims; ++offset) {
-                const size_t lhs_dim = offset < dims - lhs.size() ? 1 : lhs[offset - (dims - lhs.size())];
-                const size_t rhs_dim = offset < dims - rhs.size() ? 1 : rhs[offset - (dims - rhs.size())];
-                assert(lhs_dim == rhs_dim || lhs_dim == 1 || rhs_dim == 1);
-                out[offset] = std::max(lhs_dim, rhs_dim);
-            }
-            return out;
-        }
-
-        inline size_t broadcast_offset(size_t flat_index,
-            const std::vector<size_t>& out_shape,
-            const std::vector<size_t>& out_strides,
-            const std::vector<size_t>& operand_shape,
-            const std::vector<size_t>& operand_strides) {
-            if (operand_shape == out_shape) return flat_index;
-            const size_t dims = out_shape.size();
-            const size_t operand_dims = operand_shape.size();
-            size_t offset = 0;
-            for (size_t dim = 0; dim < dims; ++dim) {
-                const size_t coord = (flat_index / out_strides[dim]) % out_shape[dim];
-                if (dim < dims - operand_dims) continue;
-                const size_t operand_dim = dim - (dims - operand_dims);
-                if (operand_shape[operand_dim] != 1) offset += coord * operand_strides[operand_dim];
-            }
-            return offset;
-        }
-
-        inline std::vector<size_t> unravel_index(size_t flat_index, const std::vector<size_t>& shape) {
-            const auto strides = compute_strides(shape);
-            std::vector<size_t> coords(shape.size(), 0);
-            for (size_t dim = 0; dim < shape.size(); ++dim) coords[dim] = (flat_index / strides[dim]) % shape[dim];
-            return coords;
-        }
-
-        inline size_t ravel_index(const std::vector<size_t>& coords, const std::vector<size_t>& shape) {
-            const auto strides = compute_strides(shape);
-            size_t flat = 0;
-            for (size_t dim = 0; dim < shape.size(); ++dim) flat += coords[dim] * strides[dim];
-            return flat;
-        }
 
         inline size_t index_result_dims(const std::vector<IndexSpec>& specs, size_t source_dims) {
             size_t explicit_consumed = 0;
@@ -1591,20 +1592,20 @@ export namespace kernel {
             BinaryExpr(const Lhs& lhs_value, const Rhs& rhs_value)
                 : lhs(make_expr_storage(lhs_value)),
                 rhs(make_expr_storage(rhs_value)),
-                shape_cache(kernel::broadcast_shape(lhs_value.shape_vec(), rhs_value.shape_vec())),
+                shape_cache(broadcast_shape(lhs_value.shape_vec(), rhs_value.shape_vec())),
                 size_cache(std::accumulate(shape_cache.begin(), shape_cache.end(), size_t(1), std::multiplies<>())),
-                out_strides(kernel::compute_strides(shape_cache)),
+                out_strides(compute_strides(shape_cache)),
                 lhs_shape_cache(lhs_value.shape_vec()),
                 rhs_shape_cache(rhs_value.shape_vec()),
-                lhs_strides(kernel::compute_strides(lhs_shape_cache)),
-                rhs_strides(kernel::compute_strides(rhs_shape_cache)) {
+                lhs_strides(compute_strides(lhs_shape_cache)),
+                rhs_strides(compute_strides(rhs_shape_cache)) {
             }
 
             size_t size() const { return size_cache; }
             const std::vector<size_t>& shape_vec() const { return shape_cache; }
             value_type eval_at(size_t idx) const {
-                const size_t lhs_index = kernel::broadcast_offset(idx, shape_cache, out_strides, lhs_shape_cache, lhs_strides);
-                const size_t rhs_index = kernel::broadcast_offset(idx, shape_cache, out_strides, rhs_shape_cache, rhs_strides);
+                const size_t lhs_index = broadcast_offset(idx, shape_cache, out_strides, lhs_shape_cache, lhs_strides);
+                const size_t rhs_index = broadcast_offset(idx, shape_cache, out_strides, rhs_shape_cache, rhs_strides);
                 return Op::template apply<value_type>(access_expr_storage(lhs).eval_at(lhs_index), access_expr_storage(rhs).eval_at(rhs_index));
             }
             value_type operator[](size_t idx) const { return eval_at(idx); }
@@ -1688,20 +1689,20 @@ export namespace kernel {
             BoolBinaryExpr(const Lhs& lhs_value, const Rhs& rhs_value)
                 : lhs(make_expr_storage(lhs_value)),
                 rhs(make_expr_storage(rhs_value)),
-                shape_cache(kernel::broadcast_shape(lhs_value.shape_vec(), rhs_value.shape_vec())),
+                shape_cache(broadcast_shape(lhs_value.shape_vec(), rhs_value.shape_vec())),
                 size_cache(std::accumulate(shape_cache.begin(), shape_cache.end(), size_t(1), std::multiplies<>())),
-                out_strides(kernel::compute_strides(shape_cache)),
+                out_strides(compute_strides(shape_cache)),
                 lhs_shape_cache(lhs_value.shape_vec()),
                 rhs_shape_cache(rhs_value.shape_vec()),
-                lhs_strides(kernel::compute_strides(lhs_shape_cache)),
-                rhs_strides(kernel::compute_strides(rhs_shape_cache)) {
+                lhs_strides(compute_strides(lhs_shape_cache)),
+                rhs_strides(compute_strides(rhs_shape_cache)) {
             }
 
             size_t size() const { return size_cache; }
             const std::vector<size_t>& shape_vec() const { return shape_cache; }
             bool eval_at(size_t idx) const {
-                const size_t lhs_index = kernel::broadcast_offset(idx, shape_cache, out_strides, lhs_shape_cache, lhs_strides);
-                const size_t rhs_index = kernel::broadcast_offset(idx, shape_cache, out_strides, rhs_shape_cache, rhs_strides);
+                const size_t lhs_index = broadcast_offset(idx, shape_cache, out_strides, lhs_shape_cache, lhs_strides);
+                const size_t rhs_index = broadcast_offset(idx, shape_cache, out_strides, rhs_shape_cache, rhs_strides);
                 return Op::apply(access_expr_storage(lhs).eval_at(lhs_index), access_expr_storage(rhs).eval_at(rhs_index));
             }
             bool operator[](size_t idx) const { return eval_at(idx); }
@@ -2079,12 +2080,12 @@ export template <NumericType T, class Op> void dense_scalar_apply(const T* s, T*
         typename DenseStorage::reference at(const std::vector<size_t>& coords) {
             assert(coords.size() == shape.size());
             if (is_sparse) to_dense();
-            return dense_data[kernel::ravel_index(coords, shape)];
+            return dense_data[ravel_index(coords, shape)];
         }
 
         T at(const std::vector<size_t>& coords) const {
             assert(coords.size() == shape.size());
-            return (*this)[kernel::ravel_index(coords, shape)];
+            return (*this)[ravel_index(coords, shape)];
         }
 
         // --- 取消所有隐式深拷贝的辅助函数 ---
@@ -2165,7 +2166,7 @@ export template <NumericType T, class Op> void dense_scalar_apply(const T* s, T*
 
             Mat<T> out = Mat<T>::uninitialized(out_shape, precision_mode);
             for (size_t index = 0; index < out.size(); ++index) {
-                auto coords = kernel::unravel_index(index, out_shape);
+                auto coords = unravel_index(index, out_shape);
                 std::vector<size_t> src_coords(dims, 0);
                 for (size_t axis = 0; axis < dims; ++axis) {
                     src_coords[axis] = static_cast<size_t>(starts[axis] + static_cast<long long>(coords[axis]) * steps[axis]);
@@ -2271,7 +2272,7 @@ export template <NumericType T, class Op> void dense_scalar_apply(const T* s, T*
 
             Mat<T> out = Mat<T>::uninitialized(out_shape.empty() ? std::vector<size_t>{1} : out_shape, precision_mode);
             for (size_t out_index = 0; out_index < out.size(); ++out_index) {
-                const auto out_coords = kernel::unravel_index(out_index, out.shape);
+                const auto out_coords = unravel_index(out_index, out.shape);
                 std::vector<size_t> src_coords(shape.size(), 0);
                 size_t out_axis = 0;
                 for (const auto& item : resolved) {
@@ -2309,7 +2310,7 @@ export template <NumericType T, class Op> void dense_scalar_apply(const T* s, T*
             out_shape[axis] = indices.size();
             Mat<T> out = Mat<T>::uninitialized(out_shape, precision_mode);
             for (size_t out_index = 0; out_index < out.size(); ++out_index) {
-                auto coords = kernel::unravel_index(out_index, out_shape);
+                auto coords = unravel_index(out_index, out_shape);
                 assert(indices[coords[axis]] < shape[axis]);
                 coords[axis] = indices[coords[axis]];
                 out.dense_data[out_index] = dense.at(coords);
@@ -2996,17 +2997,17 @@ export template <NumericType T, class Op> void dense_scalar_apply(const T* s, T*
         }
 
         static Mat where(const Mat<bool>& condition, const Mat& x, const Mat& y) {
-            const std::vector<size_t> xy_shape = kernel::broadcast_shape(x.shape, y.shape);
-            const std::vector<size_t> out_shape = kernel::broadcast_shape(condition.shape, xy_shape);
-            const auto out_strides = kernel::compute_strides(out_shape);
-            const auto cond_strides = kernel::compute_strides(condition.shape);
-            const auto x_strides = kernel::compute_strides(x.shape);
-            const auto y_strides = kernel::compute_strides(y.shape);
+            const std::vector<size_t> xy_shape = broadcast_shape(x.shape, y.shape);
+            const std::vector<size_t> out_shape = broadcast_shape(condition.shape, xy_shape);
+            const auto out_strides = compute_strides(out_shape);
+            const auto cond_strides = compute_strides(condition.shape);
+            const auto x_strides = compute_strides(x.shape);
+            const auto y_strides = compute_strides(y.shape);
             Mat out(out_shape);
             for (size_t i = 0; i < out.size(); ++i) {
-                const size_t cond_idx = kernel::broadcast_offset(i, out_shape, out_strides, condition.shape, cond_strides);
-                const size_t x_idx = kernel::broadcast_offset(i, out_shape, out_strides, x.shape, x_strides);
-                const size_t y_idx = kernel::broadcast_offset(i, out_shape, out_strides, y.shape, y_strides);
+                const size_t cond_idx = broadcast_offset(i, out_shape, out_strides, condition.shape, cond_strides);
+                const size_t x_idx = broadcast_offset(i, out_shape, out_strides, x.shape, x_strides);
+                const size_t y_idx = broadcast_offset(i, out_shape, out_strides, y.shape, y_strides);
                 out.dense_data[i] = condition[cond_idx] ? x[x_idx] : y[y_idx];
             }
             return out;
@@ -3016,7 +3017,7 @@ export template <NumericType T, class Op> void dense_scalar_apply(const T* s, T*
             std::vector<size_t> coords;
             for (size_t i = 0; i < condition.size(); ++i) {
                 if (!condition[i]) continue;
-                const auto unravelled = kernel::unravel_index(i, condition.shape);
+                const auto unravelled = unravel_index(i, condition.shape);
                 coords.insert(coords.end(), unravelled.begin(), unravelled.end());
             }
             Mat<size_t> out(std::vector<size_t>{condition.ndim() == 0 ? 0 : coords.size() / std::max<size_t>(condition.ndim(), 1), condition.ndim()});
@@ -3029,7 +3030,7 @@ export template <NumericType T, class Op> void dense_scalar_apply(const T* s, T*
             std::vector<size_t> coords;
             for (size_t i = 0; i < condition.size(); ++i) {
                 if (!condition[i]) continue;
-                coords.push_back(kernel::unravel_index(i, condition.shape)[axis]);
+                coords.push_back(unravel_index(i, condition.shape)[axis]);
             }
             Mat<size_t> out(std::vector<size_t>{coords.size()});
             out.dense_data.assign(coords.begin(), coords.end());
@@ -3106,7 +3107,7 @@ export template <NumericType T, class Op> void dense_scalar_apply(const T* s, T*
         void apply_broadcast_inplace(const Expr& rhs, DenseKernel dense_kernel, BinaryOp op) {
             if (is_sparse) to_dense();
             const auto rhs_shape = rhs.shape_vec();
-            const auto broadcasted = kernel::broadcast_shape(shape, rhs_shape);
+            const auto broadcasted = broadcast_shape(shape, rhs_shape);
             assert(broadcasted == shape);
             if (rhs_shape == shape) {
                 if constexpr (is_mat_v<Expr> && std::is_same_v<typename std::decay_t<Expr>::value_type, T>) {
@@ -3122,11 +3123,11 @@ export template <NumericType T, class Op> void dense_scalar_apply(const T* s, T*
                     }, bandwidth_threads);
                 return;
             }
-            const auto out_strides = kernel::compute_strides(shape);
-            const auto rhs_strides = kernel::compute_strides(rhs_shape);
+            const auto out_strides = compute_strides(shape);
+            const auto rhs_strides = compute_strides(rhs_shape);
             parallel_for_chunks(size(), 1 << 18, [&](size_t begin, size_t end) {
                 for (size_t i = begin; i < end; ++i) {
-                    const size_t rhs_index = kernel::broadcast_offset(i, shape, out_strides, rhs_shape, rhs_strides);
+                    const size_t rhs_index = broadcast_offset(i, shape, out_strides, rhs_shape, rhs_strides);
                     dense_data[i] = op(dense_data[i], static_cast<T>(rhs.eval_at(rhs_index)));
                 }
                 }, bandwidth_threads);

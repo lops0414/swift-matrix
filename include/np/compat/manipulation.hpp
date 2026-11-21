@@ -51,12 +51,12 @@ Mat<T> transpose(const Mat<T>& input, const std::vector<int>& axes = {}) {
     std::vector<std::size_t> out_shape;
     for (std::size_t axis : normalized) out_shape.push_back(input.shape[axis]);
     Mat<T> out = Mat<T>::uninitialized(out_shape, input.precision_mode);
-    const std::vector<std::size_t> out_strides = kernel::compute_strides(out_shape);
+    const std::vector<std::size_t> out_strides = np::compute_strides(out_shape);
     for (std::size_t index = 0; index < out.size(); ++index) {
-        const std::vector<std::size_t> out_coords = kernel::unravel_index(index, out_shape);
+        const std::vector<std::size_t> out_coords = np::unravel_index(index, out_shape);
         std::vector<std::size_t> in_coords(input.shape.size(), 0);
         for (std::size_t i = 0; i < normalized.size(); ++i) in_coords[normalized[i]] = out_coords[i];
-        out.dense_data[index] = input.dense_data[kernel::ravel_index(in_coords, input.shape)];
+        out.dense_data[index] = input.dense_data[np::ravel_index(in_coords, input.shape)];
     }
     (void)out_strides;
     return out;
@@ -195,9 +195,9 @@ Mat<T> tile(const Mat<T>& input, const std::vector<std::size_t>& reps) {
     std::vector<std::size_t> out_shape(ndim);
     for (std::size_t i = 0; i < ndim; ++i) out_shape[i] = in_shape[i] * tile_reps[i];
     Mat<T> out = Mat<T>::uninitialized(out_shape, input.precision_mode);
-    const std::vector<std::size_t> out_strides = kernel::compute_strides(out_shape);
+    const std::vector<std::size_t> out_strides = np::compute_strides(out_shape);
     for (std::size_t index = 0; index < out.size(); ++index) {
-        const std::vector<std::size_t> out_coords = kernel::unravel_index(index, out_shape);
+        const std::vector<std::size_t> out_coords = np::unravel_index(index, out_shape);
         std::size_t in_index = 0;
         std::size_t stride = 1;
         for (std::size_t axis = ndim; axis-- > 0;) {
@@ -440,10 +440,10 @@ Mat<T> pad(const Mat<T>& input, std::size_t width, T constant_value = T(0)) {
     const std::size_t pre = shape_product(input.shape, 0, 1);
     (void)pre;
     for (std::size_t index = 0; index < input.size(); ++index) {
-        const std::vector<std::size_t> coords = kernel::unravel_index(index, input.shape);
+        const std::vector<std::size_t> coords = np::unravel_index(index, input.shape);
         std::vector<std::size_t> out_coords(coords.size());
         for (std::size_t i = 0; i < coords.size(); ++i) out_coords[i] = coords[i] + offset;
-        out.dense_data[kernel::ravel_index(out_coords, out_shape)] = input.dense_data[index];
+        out.dense_data[np::ravel_index(out_coords, out_shape)] = input.dense_data[index];
     }
     return out;
 }
@@ -570,7 +570,7 @@ std::vector<Mat<std::size_t>> nonzero(const Mat<T>& input) {
     std::vector<std::vector<std::size_t>> coordinates(input.ndim());
     for (std::size_t index = 0; index < input.size(); ++index) {
         if (input.dense_data[index] == T(0)) continue;
-        const std::vector<std::size_t> coords = kernel::unravel_index(index, input.shape);
+        const std::vector<std::size_t> coords = np::unravel_index(index, input.shape);
         for (std::size_t axis = 0; axis < input.ndim(); ++axis) coordinates[axis].push_back(coords[axis]);
     }
     std::vector<Mat<std::size_t>> result;
@@ -596,7 +596,7 @@ template <NumericType T>
 Mat<std::size_t> argwhere(const Mat<T>& input) {
     std::vector<std::vector<std::size_t>> rows;
     for (std::size_t index = 0; index < input.size(); ++index) {
-        if (input.dense_data[index] != T(0)) rows.push_back(kernel::unravel_index(index, input.shape));
+        if (input.dense_data[index] != T(0)) rows.push_back(np::unravel_index(index, input.shape));
     }
     Mat<std::size_t> out(std::vector<std::size_t>{rows.size(), input.ndim()}, 0);
     for (std::size_t row = 0; row < rows.size(); ++row) {
@@ -699,23 +699,23 @@ Mat<T> vander(const Mat<T>& input, int columns = -1, bool increasing = false) {
 }
 
 inline std::vector<std::size_t> broadcast_shapes(const std::vector<std::size_t>& lhs, const std::vector<std::size_t>& rhs) {
-    return kernel::broadcast_shape(lhs, rhs);
+    return np::broadcast_shape(lhs, rhs);
 }
 
 template <NumericType T>
 Mat<T> broadcast_to(const Mat<T>& input, const std::vector<std::size_t>& shape) {
     Mat<T> out = Mat<T>::uninitialized(shape, input.precision_mode);
-    const std::vector<std::size_t> out_strides = kernel::compute_strides(shape);
-    const std::vector<std::size_t> in_strides = kernel::compute_strides(input.shape);
+    const std::vector<std::size_t> out_strides = np::compute_strides(shape);
+    const std::vector<std::size_t> in_strides = np::compute_strides(input.shape);
     for (std::size_t index = 0; index < out.size(); ++index) {
-        out.dense_data[index] = input.dense_data[kernel::broadcast_offset(index, shape, out_strides, input.shape, in_strides)];
+        out.dense_data[index] = input.dense_data[np::broadcast_offset(index, shape, out_strides, input.shape, in_strides)];
     }
     return out;
 }
 
 template <NumericType T>
 std::pair<Mat<T>, Mat<T>> broadcast_arrays(const Mat<T>& lhs, const Mat<T>& rhs) {
-    const std::vector<std::size_t> shape = kernel::broadcast_shape(lhs.shape, rhs.shape);
+    const std::vector<std::size_t> shape = np::broadcast_shape(lhs.shape, rhs.shape);
     return { broadcast_to(lhs, shape), broadcast_to(rhs, shape) };
 }
 
@@ -742,7 +742,7 @@ Mat<T> indices(const std::vector<std::size_t>& shape) {
     const std::size_t grid_size = shape_product(shape, 0, shape.size());
     for (std::size_t axis = 0; axis < shape.size(); ++axis) {
         for (std::size_t index = 0; index < grid_size; ++index) {
-            const std::vector<std::size_t> coords = kernel::unravel_index(index, shape);
+            const std::vector<std::size_t> coords = np::unravel_index(index, shape);
             out.dense_data[axis * grid_size + index] = static_cast<T>(coords[axis]);
         }
     }

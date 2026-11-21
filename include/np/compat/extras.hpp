@@ -247,7 +247,7 @@ Mat<std::size_t> unravel_index(const Mat<T>& flat_indices, const std::vector<std
     Mat<T> flat = ravel(flat_indices);
     Mat<std::size_t> out = Mat<std::size_t>::uninitialized(std::vector<std::size_t>{ flat.size(), shape.size() }, PrecisionMode::DOUBLE);
     for (std::size_t i = 0; i < flat.size(); ++i) {
-        const std::vector<std::size_t> coords = kernel::unravel_index(static_cast<std::size_t>(flat.dense_data[i]), shape);
+        const std::vector<std::size_t> coords = np::unravel_index(static_cast<std::size_t>(flat.dense_data[i]), shape);
         for (std::size_t j = 0; j < coords.size(); ++j) out.dense_data[i * shape.size() + j] = coords[j];
     }
     return out;
@@ -326,7 +326,7 @@ template <NumericType T, class Fn>
 Mat<T> fromfunction(Fn function, const std::vector<std::size_t>& shape) {
     Mat<T> out = Mat<T>::uninitialized(shape, PrecisionMode::DOUBLE);
     for (std::size_t index = 0; index < out.size(); ++index) {
-        out.dense_data[index] = function(kernel::unravel_index(index, shape));
+        out.dense_data[index] = function(np::unravel_index(index, shape));
     }
     return out;
 }
