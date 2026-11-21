@@ -252,7 +252,7 @@ struct GeneralEigenResult {
     Mat<Complex> vectors;
 };
 
-namespace eig_detail {
+namespace eig_impl {
 
 using complex = std::complex<double>;
 
@@ -362,7 +362,7 @@ inline std::vector<complex> eigenvector_for(const std::vector<complex>& matrix,
     return vector;
 }
 
-} // namespace eig_detail
+} // namespace eig_impl
 
 // General eigendecomposition. Symmetric input uses the Jacobi eigh path;
 // non-symmetric input uses Faddeev-LeVerrier coefficients + Durand-Kerner
@@ -393,15 +393,15 @@ GeneralEigenResult eig(const Mat<T>& input) {
         return result;
     }
 
-    std::vector<eig_detail::complex> matrix(n * n, eig_detail::complex(0.0, 0.0));
-    for (std::size_t i = 0; i < n * n; ++i) matrix[i] = eig_detail::complex(static_cast<double>(input.dense_data[i]), 0.0);
-    const std::vector<eig_detail::complex> eigenvalues = eig_detail::characteristic_roots(matrix, n);
+    std::vector<eig_impl::complex> matrix(n * n, eig_impl::complex(0.0, 0.0));
+    for (std::size_t i = 0; i < n * n; ++i) matrix[i] = eig_impl::complex(static_cast<double>(input.dense_data[i]), 0.0);
+    const std::vector<eig_impl::complex> eigenvalues = eig_impl::characteristic_roots(matrix, n);
     GeneralEigenResult result;
     result.values = Mat<Complex>(std::vector<std::size_t>{ n }, Complex(0.0));
     result.vectors = Mat<Complex>(std::vector<std::size_t>{ n, n }, Complex(0.0));
     for (std::size_t column = 0; column < n; ++column) {
         result.values.dense_data[column] = Complex(eigenvalues[column].real(), eigenvalues[column].imag());
-        const std::vector<eig_detail::complex> vector = eig_detail::eigenvector_for(matrix, n, eigenvalues[column]);
+        const std::vector<eig_impl::complex> vector = eig_impl::eigenvector_for(matrix, n, eigenvalues[column]);
         for (std::size_t row = 0; row < n; ++row) {
             result.vectors.dense_data[row * n + column] = Complex(vector[row].real(), vector[row].imag());
         }

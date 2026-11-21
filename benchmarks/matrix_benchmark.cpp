@@ -85,7 +85,7 @@ void benchmark_elementwise() {
         np::Mat<double> mat_out = np::Mat<double>::uninitialized(std::array<std::size_t, 1>{n});
 
         scalar_add(lhs.data(), rhs.data(), scalar_out.data(), n);
-        np::detail::dense_add(mat_lhs.dense_data.data(), mat_rhs.dense_data.data(), mat_out.dense_data.data(), n);
+        np::dense_add(mat_lhs.dense_data.data(), mat_rhs.dense_data.data(), mat_out.dense_data.data(), n);
         aver::verify(scalar_out[0] == mat_out[0] && scalar_out[n - 1] == mat_out[n - 1],
             "element-wise SIMD result matches scalar reference");
 
@@ -94,7 +94,7 @@ void benchmark_elementwise() {
             benchmark_sink += scalar_out[0] + scalar_out[n - 1];
             });
         const double np_ms = best_milliseconds([&] {
-            np::detail::dense_add(mat_lhs.dense_data.data(), mat_rhs.dense_data.data(),
+            np::dense_add(mat_lhs.dense_data.data(), mat_rhs.dense_data.data(),
                 mat_out.dense_data.data(), n);
             benchmark_sink += mat_out[0] + mat_out[n - 1];
             });
@@ -160,7 +160,7 @@ void benchmark_matmul() {
 
 int main() {
     utils::console("===== np::Mat acceleration benchmark =====\n").wait();
-    utils::console("SIMD double width = {}\n", np::detail::simd_traits<double>::vec_size).wait();
+    utils::console("SIMD double width = {}\n", np::simd_width_double).wait();
     utils::console("hardware threads = {}\n", std::thread::hardware_concurrency()).wait();
     utils::console("note: the scalar baseline is compiled with vectorization disabled and a volatile accumulator.\n").wait();
 
