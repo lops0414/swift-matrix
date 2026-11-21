@@ -1,4 +1,4 @@
-﻿#include <libcmaes/cmaes.h>
+#include <libcmaes/cmaes.h>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
@@ -15,6 +15,9 @@ int main(int argc, char** argv) {
     parameters.set_max_fevals(1000000);
     parameters.set_max_iter(iterations);
     const libcmaes::CMASolutions solutions = libcmaes::cmaes(sphere, parameters);
+    const auto cov = solutions.cov();
+    std::fprintf(stderr, "COV %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g\n",
+        cov(0,0), cov(0,1), cov(0,2), cov(1,0), cov(1,1), cov(1,2), cov(2,0), cov(2,1), cov(2,2));
     std::printf("{\"dim\": %d, \"f\": %.17g, \"x0\": %.17g, \"evals\": %d, \"iters\": %d, \"status\": %d}\n",
         dim, solutions.best_candidate().get_fvalue(), solutions.best_candidate().get_x_dvec()(0),
         solutions.fevals(), solutions.niter(), solutions.run_status());

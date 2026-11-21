@@ -1,4 +1,4 @@
-﻿import std;
+import std;
 import np;
 
 int main(int argc, char** argv) {
@@ -13,6 +13,10 @@ int main(int argc, char** argv) {
     parameters.set_max_fevals(1000000);
     parameters.set_max_iter(iterations);
     const libcmaes::CMASolutions solutions = libcmaes::cmaes(sphere, parameters);
+    const auto& cov = solutions._cov;
+    std::printf("COV %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g\n",
+        cov.dense_data[0], cov.dense_data[1], cov.dense_data[2], cov.dense_data[3], cov.dense_data[4],
+        cov.dense_data[5], cov.dense_data[6], cov.dense_data[7], cov.dense_data[8]);
     std::printf("{\"dim\": %d, \"f\": %.17g, \"x0\": %.17g, \"evals\": %d, \"iters\": %d, \"status\": %d}\n",
         dim, solutions.best_candidate().get_fvalue(), solutions.best_candidate().get_x_dvec().dense_data[0],
         solutions.fevals(), solutions.niter(), solutions.run_status());
