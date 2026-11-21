@@ -16,6 +16,7 @@ int main(int argc, char** argv) {
     parameters.set_max_fevals(1000000);
     parameters.set_max_iter(iterations);
     parameters.set_algo(algorithm);
+    if (argc > 4) parameters.set_restarts(std::atoi(argv[4]));
     const libcmaes::CMASolutions solutions = libcmaes::cmaes(sphere, parameters);
     if (algorithm < 6 || algorithm > 11) {
         if (algorithm < 12) {
