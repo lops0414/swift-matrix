@@ -1286,6 +1286,168 @@ export template<NumericType T, typename VecOp, typename ScalarOp>
         }
 
 
+export template<typename T>
+        void dense_blocked_matmul(const T* a, const T* b_t, T* c, size_t m, size_t n, size_t p, const kernel::MatmulTuning& tuning) {
+            std::fill(c, c + m * p, T(0));
+            parallel_for_chunks(m, matmul_par_threshold, [&](size_t row_begin, size_t row_end) {
+                for (size_t i0 = row_begin; i0 < row_end; i0 += tuning.block_m) {
+                    const size_t i_max = std::min(i0 + tuning.block_m, row_end);
+                    for (size_t j0 = 0; j0 < p; j0 += tuning.block_n) {
+                        const size_t j_max = std::min(j0 + tuning.block_n, p);
+                        for (size_t k0 = 0; k0 < n; k0 += tuning.block_k) {
+                            const size_t k_max = std::min(k0 + tuning.block_k, n);
+                            for (size_t i = i0; i < i_max; ++i) {
+                                const T* a_row = a + i * n;
+                                T* c_row = c + i * p;
+                                for (size_t j = j0; j < j_max; ++j) {
+                                    const T* b_row = b_t + j * n;
+                                    c_row[j] += dot_unrolled(a_row + k0, b_row + k0, k_max - k0);
+                                }
+                            }
+                        }
+                    }
+                }
+                }, tuning.threads);
+        }
+
+export template<typename T>
+        void copy_square_block(const T* src, size_t leading_dim, size_t row_offset, size_t col_offset, T* dst, size_t block_size) {
+            for (size_t row = 0; row < block_size; ++row) {
+                const T* src_row = src + (row_offset + row) * leading_dim + col_offset;
+                std::copy_n(src_row, block_size, dst + row * block_size);
+            }
+        }
+
+export template<typename T>
+        void write_square_block(T* dst, size_t leading_dim, size_t row_offset, size_t col_offset, const T* src, size_t block_size) {
+            for (size_t row = 0; row < block_size; ++row) {
+                T* dst_row = dst + (row_offset + row) * leading_dim + col_offset;
+                std::copy_n(src + row * block_size, block_size, dst_row);
+            }
+        }
+
+export template<typename T>
+        void dense_leaf_matmul_square(const T* a, const T* b, T* c, size_t n, const kernel::MatmulTuning& tuning, size_t transpose_threads) {
+            auto b_transposed = transpose_dense(b, n, n, transpose_threads);
+            dense_blocked_matmul(a, b_transposed.data(), c, n, n, n, tuning);
+        }
+
+        inline size_t next_power_of_two(size_t value) {
+            size_t power = 1;
+            while (power < value) power <<= 1;
+            return power;
+        }
+
+export template<typename T>
+        void dense_strassen_square_recursive(const T* a, const T* b, T* c, size_t n,
+            const kernel::MatmulTuning& tuning, size_t transpose_threads) {
+            if (n <= strassen_leaf_threshold) {
+                dense_leaf_matmul_square(a, b, c, n, tuning, transpose_threads);
+                return;
+            }
+
+            const size_t half = n / 2;
+            const size_t block_elems = half * half;
+            using Buffer = std::vector<T, NoInitAllocator<T>>;
+
+            Buffer a11(block_elems), a12(block_elems), a21(block_elems), a22(block_elems);
+            Buffer b11(block_elems), b12(block_elems), b21(block_elems), b22(block_elems);
+            copy_square_block(a, n, 0, 0, a11.data(), half);
+            copy_square_block(a, n, 0, half, a12.data(), half);
+            copy_square_block(a, n, half, 0, a21.data(), half);
+            copy_square_block(a, n, half, half, a22.data(), half);
+            copy_square_block(b, n, 0, 0, b11.data(), half);
+            copy_square_block(b, n, 0, half, b12.data(), half);
+            copy_square_block(b, n, half, 0, b21.data(), half);
+            copy_square_block(b, n, half, half, b22.data(), half);
+
+            Buffer s_lhs(block_elems), s_rhs(block_elems);
+            Buffer m1(block_elems), m2(block_elems), m3(block_elems), m4(block_elems), m5(block_elems), m6(block_elems), m7(block_elems);
+            Buffer c11(block_elems), c12(block_elems), c21(block_elems), c22(block_elems);
+
+            dense_add(a11.data(), a22.data(), s_lhs.data(), block_elems);
+            dense_add(b11.data(), b22.data(), s_rhs.data(), block_elems);
+            dense_strassen_square_recursive(s_lhs.data(), s_rhs.data(), m1.data(), half, tuning, transpose_threads);
+
+            dense_add(a21.data(), a22.data(), s_lhs.data(), block_elems);
+            dense_strassen_square_recursive(s_lhs.data(), b11.data(), m2.data(), half, tuning, transpose_threads);
+
+            dense_sub(b12.data(), b22.data(), s_rhs.data(), block_elems);
+            dense_strassen_square_recursive(a11.data(), s_rhs.data(), m3.data(), half, tuning, transpose_threads);
+
+            dense_sub(b21.data(), b11.data(), s_rhs.data(), block_elems);
+            dense_strassen_square_recursive(a22.data(), s_rhs.data(), m4.data(), half, tuning, transpose_threads);
+
+            dense_add(a11.data(), a12.data(), s_lhs.data(), block_elems);
+            dense_strassen_square_recursive(s_lhs.data(), b22.data(), m5.data(), half, tuning, transpose_threads);
+
+            dense_sub(a21.data(), a11.data(), s_lhs.data(), block_elems);
+            dense_add(b11.data(), b12.data(), s_rhs.data(), block_elems);
+            dense_strassen_square_recursive(s_lhs.data(), s_rhs.data(), m6.data(), half, tuning, transpose_threads);
+
+            dense_sub(a12.data(), a22.data(), s_lhs.data(), block_elems);
+            dense_add(b21.data(), b22.data(), s_rhs.data(), block_elems);
+            dense_strassen_square_recursive(s_lhs.data(), s_rhs.data(), m7.data(), half, tuning, transpose_threads);
+
+            dense_add(m1.data(), m4.data(), c11.data(), block_elems);
+            dense_sub(c11.data(), m5.data(), c11.data(), block_elems);
+            dense_add(c11.data(), m7.data(), c11.data(), block_elems);
+            dense_add(m3.data(), m5.data(), c12.data(), block_elems);
+            dense_add(m2.data(), m4.data(), c21.data(), block_elems);
+            dense_sub(m1.data(), m2.data(), c22.data(), block_elems);
+            dense_add(c22.data(), m3.data(), c22.data(), block_elems);
+            dense_add(c22.data(), m6.data(), c22.data(), block_elems);
+
+            write_square_block(c, n, 0, 0, c11.data(), half);
+            write_square_block(c, n, 0, half, c12.data(), half);
+            write_square_block(c, n, half, 0, c21.data(), half);
+            write_square_block(c, n, half, half, c22.data(), half);
+        }
+
+export template<typename T>
+        void dense_strassen_square_padded(const T* a, const T* b, T* c, size_t n,
+            const kernel::MatmulTuning& tuning, size_t transpose_threads) {
+            if (n <= strassen_leaf_threshold) {
+                dense_leaf_matmul_square(a, b, c, n, tuning, transpose_threads);
+                return;
+            }
+
+            const size_t padded = next_power_of_two(n);
+            if (padded == n && (n % 2 == 0)) {
+                dense_strassen_square_recursive(a, b, c, n, tuning, transpose_threads);
+                return;
+            }
+
+            using Buffer = std::vector<T, NoInitAllocator<T>>;
+            Buffer a_padded(padded * padded, T(0));
+            Buffer b_padded(padded * padded, T(0));
+            Buffer c_padded(padded * padded, T(0));
+            for (size_t row = 0; row < n; ++row) {
+                std::copy_n(a + row * n, n, a_padded.data() + row * padded);
+                std::copy_n(b + row * n, n, b_padded.data() + row * padded);
+            }
+            dense_strassen_square_recursive(a_padded.data(), b_padded.data(), c_padded.data(), padded, tuning, transpose_threads);
+            for (size_t row = 0; row < n; ++row) {
+                std::copy_n(c_padded.data() + row * padded, n, c + row * n);
+            }
+        }
+
+export template<typename T>
+        void dense_matmul_dispatch(const T* a, const T* b, T* c, size_t m, size_t n, size_t p,
+            const kernel::MatmulTuning& tuning, size_t transpose_threads) {
+            if constexpr (std::is_floating_point_v<T>) {
+                if (m == n && n == p && m >= strassen_threshold) {
+                    dense_strassen_square_padded(a, b, c, m, tuning, transpose_threads);
+                    return;
+                }
+            }
+
+            auto& b_transposed = kernel::thread_local_dense_buffer<T, 0>(n * p);
+            transpose_dense_into(b, b_transposed.data(), n, p, transpose_threads);
+            dense_blocked_matmul(a, b_transposed.data(), c, m, n, p, tuning);
+        }
+
+
 export namespace kernel {
         template<NumericType T, typename VecOp, typename ScalarOp>
         void dense_scalar_apply_inplace(T* data, T scalar, size_t n, VecOp vec_op, ScalarOp scalar_op) {
@@ -1421,167 +1583,6 @@ export namespace kernel {
             parallel_for_chunks(n, 1 << 18, [&](size_t begin, size_t end) {
                 for (size_t i = begin; i < end; ++i) out[i] = op(src[i]);
                 }, bandwidth_threads);
-        }
-
-        template<typename T>
-        void dense_blocked_matmul(const T* a, const T* b_t, T* c, size_t m, size_t n, size_t p, const kernel::MatmulTuning& tuning) {
-            std::fill(c, c + m * p, T(0));
-            parallel_for_chunks(m, matmul_par_threshold, [&](size_t row_begin, size_t row_end) {
-                for (size_t i0 = row_begin; i0 < row_end; i0 += tuning.block_m) {
-                    const size_t i_max = std::min(i0 + tuning.block_m, row_end);
-                    for (size_t j0 = 0; j0 < p; j0 += tuning.block_n) {
-                        const size_t j_max = std::min(j0 + tuning.block_n, p);
-                        for (size_t k0 = 0; k0 < n; k0 += tuning.block_k) {
-                            const size_t k_max = std::min(k0 + tuning.block_k, n);
-                            for (size_t i = i0; i < i_max; ++i) {
-                                const T* a_row = a + i * n;
-                                T* c_row = c + i * p;
-                                for (size_t j = j0; j < j_max; ++j) {
-                                    const T* b_row = b_t + j * n;
-                                    c_row[j] += dot_unrolled(a_row + k0, b_row + k0, k_max - k0);
-                                }
-                            }
-                        }
-                    }
-                }
-                }, tuning.threads);
-        }
-
-        template<typename T>
-        void copy_square_block(const T* src, size_t leading_dim, size_t row_offset, size_t col_offset, T* dst, size_t block_size) {
-            for (size_t row = 0; row < block_size; ++row) {
-                const T* src_row = src + (row_offset + row) * leading_dim + col_offset;
-                std::copy_n(src_row, block_size, dst + row * block_size);
-            }
-        }
-
-        template<typename T>
-        void write_square_block(T* dst, size_t leading_dim, size_t row_offset, size_t col_offset, const T* src, size_t block_size) {
-            for (size_t row = 0; row < block_size; ++row) {
-                T* dst_row = dst + (row_offset + row) * leading_dim + col_offset;
-                std::copy_n(src + row * block_size, block_size, dst_row);
-            }
-        }
-
-        template<typename T>
-        void dense_leaf_matmul_square(const T* a, const T* b, T* c, size_t n, const kernel::MatmulTuning& tuning, size_t transpose_threads) {
-            auto b_transposed = transpose_dense(b, n, n, transpose_threads);
-            dense_blocked_matmul(a, b_transposed.data(), c, n, n, n, tuning);
-        }
-
-        inline size_t next_power_of_two(size_t value) {
-            size_t power = 1;
-            while (power < value) power <<= 1;
-            return power;
-        }
-
-        template<typename T>
-        void dense_strassen_square_recursive(const T* a, const T* b, T* c, size_t n,
-            const kernel::MatmulTuning& tuning, size_t transpose_threads) {
-            if (n <= strassen_leaf_threshold) {
-                dense_leaf_matmul_square(a, b, c, n, tuning, transpose_threads);
-                return;
-            }
-
-            const size_t half = n / 2;
-            const size_t block_elems = half * half;
-            using Buffer = std::vector<T, NoInitAllocator<T>>;
-
-            Buffer a11(block_elems), a12(block_elems), a21(block_elems), a22(block_elems);
-            Buffer b11(block_elems), b12(block_elems), b21(block_elems), b22(block_elems);
-            copy_square_block(a, n, 0, 0, a11.data(), half);
-            copy_square_block(a, n, 0, half, a12.data(), half);
-            copy_square_block(a, n, half, 0, a21.data(), half);
-            copy_square_block(a, n, half, half, a22.data(), half);
-            copy_square_block(b, n, 0, 0, b11.data(), half);
-            copy_square_block(b, n, 0, half, b12.data(), half);
-            copy_square_block(b, n, half, 0, b21.data(), half);
-            copy_square_block(b, n, half, half, b22.data(), half);
-
-            Buffer s_lhs(block_elems), s_rhs(block_elems);
-            Buffer m1(block_elems), m2(block_elems), m3(block_elems), m4(block_elems), m5(block_elems), m6(block_elems), m7(block_elems);
-            Buffer c11(block_elems), c12(block_elems), c21(block_elems), c22(block_elems);
-
-            dense_add(a11.data(), a22.data(), s_lhs.data(), block_elems);
-            dense_add(b11.data(), b22.data(), s_rhs.data(), block_elems);
-            dense_strassen_square_recursive(s_lhs.data(), s_rhs.data(), m1.data(), half, tuning, transpose_threads);
-
-            dense_add(a21.data(), a22.data(), s_lhs.data(), block_elems);
-            dense_strassen_square_recursive(s_lhs.data(), b11.data(), m2.data(), half, tuning, transpose_threads);
-
-            dense_sub(b12.data(), b22.data(), s_rhs.data(), block_elems);
-            dense_strassen_square_recursive(a11.data(), s_rhs.data(), m3.data(), half, tuning, transpose_threads);
-
-            dense_sub(b21.data(), b11.data(), s_rhs.data(), block_elems);
-            dense_strassen_square_recursive(a22.data(), s_rhs.data(), m4.data(), half, tuning, transpose_threads);
-
-            dense_add(a11.data(), a12.data(), s_lhs.data(), block_elems);
-            dense_strassen_square_recursive(s_lhs.data(), b22.data(), m5.data(), half, tuning, transpose_threads);
-
-            dense_sub(a21.data(), a11.data(), s_lhs.data(), block_elems);
-            dense_add(b11.data(), b12.data(), s_rhs.data(), block_elems);
-            dense_strassen_square_recursive(s_lhs.data(), s_rhs.data(), m6.data(), half, tuning, transpose_threads);
-
-            dense_sub(a12.data(), a22.data(), s_lhs.data(), block_elems);
-            dense_add(b21.data(), b22.data(), s_rhs.data(), block_elems);
-            dense_strassen_square_recursive(s_lhs.data(), s_rhs.data(), m7.data(), half, tuning, transpose_threads);
-
-            dense_add(m1.data(), m4.data(), c11.data(), block_elems);
-            dense_sub(c11.data(), m5.data(), c11.data(), block_elems);
-            dense_add(c11.data(), m7.data(), c11.data(), block_elems);
-            dense_add(m3.data(), m5.data(), c12.data(), block_elems);
-            dense_add(m2.data(), m4.data(), c21.data(), block_elems);
-            dense_sub(m1.data(), m2.data(), c22.data(), block_elems);
-            dense_add(c22.data(), m3.data(), c22.data(), block_elems);
-            dense_add(c22.data(), m6.data(), c22.data(), block_elems);
-
-            write_square_block(c, n, 0, 0, c11.data(), half);
-            write_square_block(c, n, 0, half, c12.data(), half);
-            write_square_block(c, n, half, 0, c21.data(), half);
-            write_square_block(c, n, half, half, c22.data(), half);
-        }
-
-        template<typename T>
-        void dense_strassen_square_padded(const T* a, const T* b, T* c, size_t n,
-            const kernel::MatmulTuning& tuning, size_t transpose_threads) {
-            if (n <= strassen_leaf_threshold) {
-                dense_leaf_matmul_square(a, b, c, n, tuning, transpose_threads);
-                return;
-            }
-
-            const size_t padded = next_power_of_two(n);
-            if (padded == n && (n % 2 == 0)) {
-                dense_strassen_square_recursive(a, b, c, n, tuning, transpose_threads);
-                return;
-            }
-
-            using Buffer = std::vector<T, NoInitAllocator<T>>;
-            Buffer a_padded(padded * padded, T(0));
-            Buffer b_padded(padded * padded, T(0));
-            Buffer c_padded(padded * padded, T(0));
-            for (size_t row = 0; row < n; ++row) {
-                std::copy_n(a + row * n, n, a_padded.data() + row * padded);
-                std::copy_n(b + row * n, n, b_padded.data() + row * padded);
-            }
-            dense_strassen_square_recursive(a_padded.data(), b_padded.data(), c_padded.data(), padded, tuning, transpose_threads);
-            for (size_t row = 0; row < n; ++row) {
-                std::copy_n(c_padded.data() + row * padded, n, c + row * n);
-            }
-        }
-
-        template<typename T>
-        void dense_matmul_dispatch(const T* a, const T* b, T* c, size_t m, size_t n, size_t p,
-            const kernel::MatmulTuning& tuning, size_t transpose_threads) {
-            if constexpr (std::is_floating_point_v<T>) {
-                if (m == n && n == p && m >= strassen_threshold) {
-                    dense_strassen_square_padded(a, b, c, m, tuning, transpose_threads);
-                    return;
-                }
-            }
-
-            auto& b_transposed = kernel::thread_local_dense_buffer<T, 0>(n * p);
-            transpose_dense_into(b, b_transposed.data(), n, p, transpose_threads);
-            dense_blocked_matmul(a, b_transposed.data(), c, m, n, p, tuning);
         }
 
         template<LazyArrayExpr Lhs, LazyArrayExpr Rhs, typename Op>
@@ -1790,8 +1791,6 @@ export namespace kernel {
     export using kernel::BoolUnaryExpr;
     export using kernel::LeftScalarExpr;
     export using kernel::ScalarExpr;
-    export using kernel::dense_blocked_matmul;
-    export using kernel::dense_matmul_dispatch;
 
     // ==================== 2. CSR 稀疏矩阵 ====================
     export template<NumericType T>
