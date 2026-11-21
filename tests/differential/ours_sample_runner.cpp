@@ -6,7 +6,7 @@ int main() {
     libcmaes::dVec mean(std::vector<std::size_t>{ 2 }, 0.0);
     sampler.setMean(mean);
     libcmaes::dMat cov(std::vector<std::size_t>{ 2, 2 }, 0.0);
-    cov.dense_data[0] = 2.0; cov.dense_data[1] = 1.0; cov.dense_data[2] = 1.0; cov.dense_data[3] = 2.0;
+    cov.dense_data[0] = 1.0126317705618322; cov.dense_data[1] = -0.29475595286257555; cov.dense_data[2] = -0.29475595286257555; cov.dense_data[3] = 1.2255516938642068;
     sampler.setCovar(cov);
     const libcmaes::dMat samples = sampler.samples(3, 1.0);
     std::printf("eig %.17g %.17g\n", sampler.eigenvalues().dense_data[0], sampler.eigenvalues().dense_data[1]);
