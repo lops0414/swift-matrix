@@ -36,10 +36,10 @@ namespace libcmaes {
 
 export inline const char* version() { return "0.10-port-np-mat"; }
 
-export namespace kernel {
+export struct CMARunner {
 
 template <class TStrategy, class TGenoPheno>
-CMASolutions run_strategy(const FitFunc& func, CMAParameters<TGenoPheno>& parameters,
+static CMASolutions run_strategy(const FitFunc& func, CMAParameters<TGenoPheno>& parameters,
     const CMASolutions& start,
     ProgressFunc<CMAParameters<TGenoPheno>, CMASolutions> progress,
     GradFunc gradient,
@@ -55,7 +55,7 @@ CMASolutions run_strategy(const FitFunc& func, CMAParameters<TGenoPheno>& parame
     return optimizer.get_solutions();
 }
 
-} // namespace kernel
+};
 
 export template <class TGenoPheno = GenoPheno<NoBoundStrategy>>
 CMASolutions cmaes(const FitFunc& func, CMAParameters<TGenoPheno>& parameters,
@@ -86,37 +86,37 @@ CMASolutions cmaes(const FitFunc& func, CMAParameters<TGenoPheno>& parameters,
 
     switch (algorithm) {
     case CMAES_DEFAULT:
-        return kernel::run_strategy<vanilla>(func, parameters, solutions, progress, gradient, plot);
+        return CMARunner::run_strategy<vanilla>(func, parameters, solutions, progress, gradient, plot);
     case IPOP_CMAES:
-        return kernel::run_strategy<ipop_vanilla>(func, parameters, solutions, progress, gradient, plot);
+        return CMARunner::run_strategy<ipop_vanilla>(func, parameters, solutions, progress, gradient, plot);
     case BIPOP_CMAES:
-        return kernel::run_strategy<bipop_vanilla>(func, parameters, solutions, progress, gradient, plot);
+        return CMARunner::run_strategy<bipop_vanilla>(func, parameters, solutions, progress, gradient, plot);
     case aCMAES:
-        return kernel::run_strategy<active>(func, parameters, solutions, progress, gradient, plot);
+        return CMARunner::run_strategy<active>(func, parameters, solutions, progress, gradient, plot);
     case aIPOP_CMAES:
-        return kernel::run_strategy<ipop_active>(func, parameters, solutions, progress, gradient, plot);
+        return CMARunner::run_strategy<ipop_active>(func, parameters, solutions, progress, gradient, plot);
     case aBIPOP_CMAES:
-        return kernel::run_strategy<bipop_active>(func, parameters, solutions, progress, gradient, plot);
+        return CMARunner::run_strategy<bipop_active>(func, parameters, solutions, progress, gradient, plot);
     case sepCMAES:
-        return kernel::run_strategy<vanilla>(func, parameters, solutions, progress, gradient, plot);
+        return CMARunner::run_strategy<vanilla>(func, parameters, solutions, progress, gradient, plot);
     case sepIPOP_CMAES:
-        return kernel::run_strategy<ipop_vanilla>(func, parameters, solutions, progress, gradient, plot);
+        return CMARunner::run_strategy<ipop_vanilla>(func, parameters, solutions, progress, gradient, plot);
     case sepBIPOP_CMAES:
-        return kernel::run_strategy<bipop_vanilla>(func, parameters, solutions, progress, gradient, plot);
+        return CMARunner::run_strategy<bipop_vanilla>(func, parameters, solutions, progress, gradient, plot);
     case sepaCMAES:
-        return kernel::run_strategy<active>(func, parameters, solutions, progress, gradient, plot);
+        return CMARunner::run_strategy<active>(func, parameters, solutions, progress, gradient, plot);
     case sepaIPOP_CMAES:
-        return kernel::run_strategy<ipop_active>(func, parameters, solutions, progress, gradient, plot);
+        return CMARunner::run_strategy<ipop_active>(func, parameters, solutions, progress, gradient, plot);
     case sepaBIPOP_CMAES:
-        return kernel::run_strategy<bipop_active>(func, parameters, solutions, progress, gradient, plot);
+        return CMARunner::run_strategy<bipop_active>(func, parameters, solutions, progress, gradient, plot);
     case VD_CMAES:
-        return kernel::run_strategy<vdcma>(func, parameters, solutions, progress, gradient, plot);
+        return CMARunner::run_strategy<vdcma>(func, parameters, solutions, progress, gradient, plot);
     case VD_IPOP_CMAES:
-        return kernel::run_strategy<ipop_vdcma>(func, parameters, solutions, progress, gradient, plot);
+        return CMARunner::run_strategy<ipop_vdcma>(func, parameters, solutions, progress, gradient, plot);
     case VD_BIPOP_CMAES:
-        return kernel::run_strategy<bipop_vdcma>(func, parameters, solutions, progress, gradient, plot);
+        return CMARunner::run_strategy<bipop_vdcma>(func, parameters, solutions, progress, gradient, plot);
     default:
-        return kernel::run_strategy<vanilla>(func, parameters, solutions, progress, gradient, plot);
+        return CMARunner::run_strategy<vanilla>(func, parameters, solutions, progress, gradient, plot);
     }
 }
 
