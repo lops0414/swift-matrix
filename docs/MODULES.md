@@ -8,7 +8,7 @@
   - `np_compat.hpp`：`np:compat`
 - 不使用 `modules/` 目录、不使用 `.cppm`、不使用 `export { #include ... }`、不使用 `NP_MODULE_PARTITION`。
 - 每个模块单元只 `import std;`，不包含标准库头文件；平台头在 `include/np/platform.hpp` 的全局模块片段中处理。
-- 公共 API 显式 `export`；内部 kernel 位于公开实现命名空间 `np::kernel` / `libcmaes::kernel`，不导出 `detail`。
+- 公共 API 显式 `export`；实现实体直接位于公开 `np` / `libcmaes`；不再有 `np::kernel` / `libcmaes::kernel` / `detail` 命名空间。
 
 ## 消费者
 

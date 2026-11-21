@@ -99,3 +99,12 @@
 - 表达式类、MatExpressionKernel、MatElementwiseKernel、并行/广播/转置/dot/Strassen/blocked matmul 均为公开 `np` 实体。
 - libcmaes 的 `run_strategy` 已提升为公开 `libcmaes::CMARunner`。
 - 三目录消费者 exit 0，`ctest 19/19`。
+## 最终完成
+
+- `modules/`、`.cppm`、`NP_MODULE_PARTITION`、`export { #include ... }` 均不存在。
+- `np::kernel` / `libcmaes::kernel` / `detail` 命名空间已全部消除。
+- 表达式类、MatExpressionKernel、MatElementwiseKernel、并行/广播/转置/dot/Strassen/blocked matmul 均为公开 `np` 实体。
+- `libcmaes::CMARunner` 取代 `libcmaes::kernel::run_strategy`。
+- cmaes 公开头与 API 补齐，代理模型使用自有 RBF 核岭回归，不引入 libsvm/SVM。
+- `include/np/np.cmake` 单入口；上一级、下一级、平级消费者 exit 0。
+- `ctest` 19/19。
