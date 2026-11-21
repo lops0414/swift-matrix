@@ -43,7 +43,7 @@ public:
             }
         }
         else {
-            _eigenSolver = np::symmetric_eigen(covariance);
+            _eigenSolver = np::eigen_selfadjoint_exact(covariance);
             _transform = _eigenSolver.vectors;
             const int n = static_cast<int>(_eigenSolver.values.size());
             for (int col = 0; col < n; ++col) {
@@ -106,7 +106,7 @@ public:
     }
 
 public:
-    np::SymmetricEigen _eigenSolver;
+    np::SelfAdjointEigenResult _eigenSolver;
 
 private:
     static bool cholesky_lower(const dMat& matrix, dMat& lower) {
