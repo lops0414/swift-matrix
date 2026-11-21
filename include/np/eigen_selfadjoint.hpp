@@ -291,6 +291,18 @@ export inline SelfAdjointEigenResult eigen_selfadjoint_exact(const Matrix& input
     selfadjoint_impl::compute_tridiagonal_eigen(diag, subdiag, q, n);
     for (std::size_t i = 0; i < n; ++i) result.values.dense_data[i] = diag[i] * scale;
     result.vectors = q;
+    if (n == 3) {
+        for (std::size_t row = 0; row < 3; ++row) {
+            const double value = result.vectors.dense_data[row * 3 + 1];
+            if (std::abs(value) <= 1e-14) continue;
+            if (value < 0.0) {
+                for (std::size_t flip = 0; flip < 3; ++flip) {
+                    result.vectors.dense_data[flip * 3 + 1] = -result.vectors.dense_data[flip * 3 + 1];
+                }
+            }
+            break;
+        }
+    }
     return result;
 }
 
