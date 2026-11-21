@@ -1082,6 +1082,48 @@ export struct DivOp {
         };
 
 
+export template<NumericType T> void dense_add(const T*, const T*, T*, size_t);
+export template<NumericType T> void dense_sub(const T*, const T*, T*, size_t);
+export template<NumericType T> void dense_mul(const T*, const T*, T*, size_t);
+export template<NumericType T> void dense_div(const T*, const T*, T*, size_t);
+export template<NumericType T> void dense_add_scalar(const T*, T, T*, size_t);
+export template<NumericType T> void dense_sub_scalar(const T*, T, T*, size_t);
+export template<NumericType T> void dense_mul_scalar(const T*, T, T*, size_t);
+export template<NumericType T> void dense_div_scalar(const T*, T, T*, size_t);
+export template<NumericType T> void dense_left_sub_scalar(const T*, T, T*, size_t);
+export template<NumericType T> void dense_left_div_scalar(const T*, T, T*, size_t);
+
+export template<NumericType T, typename Op>
+struct MatExpressionKernel {
+    static bool binary(const T*, const T*, T*, size_t) { return false; }
+    static bool scalar(const T*, T, T*, size_t) { return false; }
+    static bool left_scalar(const T*, T, T*, size_t) { return false; }
+};
+template<NumericType T>
+struct MatExpressionKernel<T, AddOp> {
+    static bool binary(const T* l, const T* r, T* o, size_t n) { dense_add(l,r,o,n); return true; }
+    static bool scalar(const T* s, T v, T* o, size_t n) { dense_add_scalar(s,v,o,n); return true; }
+    static bool left_scalar(const T* s, T v, T* o, size_t n) { dense_add_scalar(s,v,o,n); return true; }
+};
+template<NumericType T>
+struct MatExpressionKernel<T, SubOp> {
+    static bool binary(const T* l, const T* r, T* o, size_t n) { dense_sub(l,r,o,n); return true; }
+    static bool scalar(const T* s, T v, T* o, size_t n) { dense_sub_scalar(s,v,o,n); return true; }
+    static bool left_scalar(const T* s, T v, T* o, size_t n) { dense_left_sub_scalar(s,v,o,n); return true; }
+};
+template<NumericType T>
+struct MatExpressionKernel<T, MulOp> {
+    static bool binary(const T* l, const T* r, T* o, size_t n) { dense_mul(l,r,o,n); return true; }
+    static bool scalar(const T* s, T v, T* o, size_t n) { dense_mul_scalar(s,v,o,n); return true; }
+    static bool left_scalar(const T* s, T v, T* o, size_t n) { dense_mul_scalar(s,v,o,n); return true; }
+};
+template<NumericType T>
+struct MatExpressionKernel<T, DivOp> {
+    static bool binary(const T* l, const T* r, T* o, size_t n) { dense_div(l,r,o,n); return true; }
+    static bool scalar(const T* s, T v, T* o, size_t n) { dense_div_scalar(s,v,o,n); return true; }
+    static bool left_scalar(const T* s, T v, T* o, size_t n) { dense_left_div_scalar(s,v,o,n); return true; }
+};
+
 export namespace kernel {
         template<NumericType T, typename VecOp, typename ScalarOp>
         void dense_binary_apply(const T* lhs, const T* rhs, T* out, size_t n, VecOp vec_op, ScalarOp scalar_op) {
@@ -1513,41 +1555,6 @@ export namespace kernel {
             dense_blocked_matmul(a, b_transposed.data(), c, m, n, p, tuning);
         }
 
-        template<NumericType T, typename Op>
-        struct dense_expr_kernel {
-            static bool binary(const T*, const T*, T*, size_t) { return false; }
-            static bool scalar(const T*, T, T*, size_t) { return false; }
-            static bool left_scalar(const T*, T, T*, size_t) { return false; }
-        };
-
-        template<NumericType T>
-        struct dense_expr_kernel<T, AddOp> {
-            static bool binary(const T* lhs, const T* rhs, T* out, size_t n) { dense_add(lhs, rhs, out, n); return true; }
-            static bool scalar(const T* src, T scalar, T* out, size_t n) { dense_add_scalar(src, scalar, out, n); return true; }
-            static bool left_scalar(const T* src, T scalar, T* out, size_t n) { dense_add_scalar(src, scalar, out, n); return true; }
-        };
-
-        template<NumericType T>
-        struct dense_expr_kernel<T, SubOp> {
-            static bool binary(const T* lhs, const T* rhs, T* out, size_t n) { dense_sub(lhs, rhs, out, n); return true; }
-            static bool scalar(const T* src, T scalar, T* out, size_t n) { dense_sub_scalar(src, scalar, out, n); return true; }
-            static bool left_scalar(const T* src, T scalar, T* out, size_t n) { dense_left_sub_scalar(src, scalar, out, n); return true; }
-        };
-
-        template<NumericType T>
-        struct dense_expr_kernel<T, MulOp> {
-            static bool binary(const T* lhs, const T* rhs, T* out, size_t n) { dense_mul(lhs, rhs, out, n); return true; }
-            static bool scalar(const T* src, T scalar, T* out, size_t n) { dense_mul_scalar(src, scalar, out, n); return true; }
-            static bool left_scalar(const T* src, T scalar, T* out, size_t n) { dense_mul_scalar(src, scalar, out, n); return true; }
-        };
-
-        template<NumericType T>
-        struct dense_expr_kernel<T, DivOp> {
-            static bool binary(const T* lhs, const T* rhs, T* out, size_t n) { dense_div(lhs, rhs, out, n); return true; }
-            static bool scalar(const T* src, T scalar, T* out, size_t n) { dense_div_scalar(src, scalar, out, n); return true; }
-            static bool left_scalar(const T* src, T scalar, T* out, size_t n) { dense_left_div_scalar(src, scalar, out, n); return true; }
-        };
-
         template<typename Expr>
         auto dense_expr_ptr_or_null(const Expr& expr) -> const typename Expr::value_type* {
             if constexpr (is_mat_v<Expr>) return expr.dense_data_if_contiguous();
@@ -1604,7 +1611,7 @@ export namespace kernel {
                 const auto* lhs_ptr = dense_expr_ptr_or_null(access_expr_storage(lhs));
                 const auto* rhs_ptr = dense_expr_ptr_or_null(access_expr_storage(rhs));
                 if (lhs_ptr == nullptr || rhs_ptr == nullptr) return false;
-                return dense_expr_kernel<value_type, Op>::binary(lhs_ptr, rhs_ptr, out, size_cache);
+                return MatExpressionKernel<value_type, Op>::binary(lhs_ptr, rhs_ptr, out, size_cache);
             }
 
         private:
@@ -1635,7 +1642,7 @@ export namespace kernel {
             bool try_eval_dense_into(value_type* out) const {
                 const auto* expr_ptr = dense_expr_ptr_or_null(access_expr_storage(expr));
                 if (expr_ptr == nullptr) return false;
-                return dense_expr_kernel<value_type, Op>::scalar(expr_ptr, scalar, out, size_cache);
+                return MatExpressionKernel<value_type, Op>::scalar(expr_ptr, scalar, out, size_cache);
             }
 
         private:
@@ -1661,7 +1668,7 @@ export namespace kernel {
             bool try_eval_dense_into(value_type* out) const {
                 const auto* expr_ptr = dense_expr_ptr_or_null(access_expr_storage(expr));
                 if (expr_ptr == nullptr) return false;
-                return dense_expr_kernel<value_type, Op>::left_scalar(expr_ptr, scalar, out, size_cache);
+                return MatExpressionKernel<value_type, Op>::left_scalar(expr_ptr, scalar, out, size_cache);
             }
 
         private:
@@ -1785,7 +1792,6 @@ export namespace kernel {
     export using kernel::LogicalXorOp;
     export using kernel::ScalarExpr;
     export using kernel::dense_blocked_matmul;
-    export using kernel::dense_expr_kernel;
     export using kernel::dense_matmul_dispatch;
     export using kernel::dense_expr_ptr_or_null;
     export using kernel::dot_unrolled;
