@@ -73,19 +73,19 @@
 - 三目录消费者 exit 0；
 - `np.cmake` 仍是唯一 CMake 入口。
 
-## 当前结构性问题
+'## 当前结构（已核实）
 
-`include/np/matrix.hpp` 中 `kernel` 命名空间边界不干净：
+`matrix.hpp` 的 kernel 结构不是嵌套：
 
-- 149 `export namespace kernel {`
-- 668 `export namespace kernel {`（嵌套/重复）
-- 675 `} // namespace kernel`
-- 950 `export namespace kernel {`
-- 1769 `} // namespace kernel`
-
-在迁移 `dense_expr_kernel` 前，必须先扁平化这些边界，否则同一名字可能落在不同 `kernel` 层级，单点迁移会反复断。
+- 149：第一个 `kernel` 块，正常关闭
+- 665：仅 `worker_count` 的小 `kernel` 块，675 关闭
+- 656–950：`export { SimdTraits ... }`，不在 kernel 内
+- 950–1769：一个大 `kernel` 块，承载 dense/expr/RNG
+- 1769 之后：`export using kernel::...` 公开别名
 
 ### 下一步顺序
+
+'### 下一步顺序
 
 1. 扁平化 matrix.hpp 的 kernel 命名空间边界；
 2. 迁移 `AddOp/SubOp/MulOp/DivOp`、`dense_expr_kernel`；

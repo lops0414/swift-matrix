@@ -1804,7 +1804,6 @@ export namespace kernel {
     export using kernel::parallel_reduce_chunks;
     export using kernel::transpose_dense;
     export using kernel::transpose_dense_into;
-    export using kernel::worker_count;
 
     // ==================== 2. CSR 稀疏矩阵 ====================
     export template<NumericType T>
