@@ -40,7 +40,7 @@ template <NumericType T>
 T sum(const MatView<T>& view) {
     if (view.size() == 0) return T(0);
     if (view.is_contiguous()) {
-        return kernel::parallel_reduce_chunks<T>(view.size(), std::size_t{ 1 } << 18, T(0),
+        return np::parallel_reduce_chunks<T>(view.size(), std::size_t{ 1 } << 18, T(0),
             [&](std::size_t begin, std::size_t end) {
                 return contiguous_sum<T>(view.data().subspan(begin, end - begin));
             });
@@ -60,9 +60,9 @@ T dot(const MatView<T>& lhs, const MatView<T>& rhs) {
     assert(lhs.size() == rhs.size());
     if (lhs.size() == 0) return T(0);
     if (lhs.is_contiguous() && rhs.is_contiguous()) {
-        return kernel::parallel_reduce_chunks<T>(lhs.size(), std::size_t{ 1 } << 18, T(0),
+        return np::parallel_reduce_chunks<T>(lhs.size(), std::size_t{ 1 } << 18, T(0),
             [&](std::size_t begin, std::size_t end) {
-                return kernel::dot_unrolled(lhs.data().data() + begin, rhs.data().data() + begin, end - begin);
+                return np::dot_unrolled(lhs.data().data() + begin, rhs.data().data() + begin, end - begin);
             });
     }
     T result = T(0);

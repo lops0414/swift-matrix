@@ -665,14 +665,10 @@ namespace np {
     template<NumericType T>
     class Mat;
 
-    export namespace kernel {
-
-        inline size_t worker_count() {
-            const unsigned hw = std::thread::hardware_concurrency();
-            return hw == 0 ? 4 : static_cast<size_t>(hw);
-        }
-
-    } // namespace kernel
+    export inline size_t worker_count() {
+        const unsigned hw = std::thread::hardware_concurrency();
+        return hw == 0 ? 4 : static_cast<size_t>(hw);
+    }
 
 export struct RNG {
             std::mt19937 gen{ std::random_device{}() };
@@ -1152,6 +1148,65 @@ export struct LogicalNotOp {
         };
 
 
+export template<typename Fn>
+        void parallel_for_chunks(size_t total, size_t min_chunk, Fn&& fn, size_t max_threads = worker_count()) {
+            if constexpr (!enable_par_execution) {
+                fn(0, total);
+                return;
+            }
+            if (total <= min_chunk) {
+                fn(0, total);
+                return;
+            }
+
+            const size_t threads = std::min(max_threads, std::min(worker_count(), (total + min_chunk - 1) / min_chunk));
+            if (threads <= 1) {
+                fn(0, total);
+                return;
+            }
+
+            const size_t chunk = (total + threads - 1) / threads;
+            std::vector<std::future<void>> tasks;
+            tasks.reserve(threads - 1);
+            for (size_t t = 1; t < threads; ++t) {
+                const size_t begin = t * chunk;
+                if (begin >= total) break;
+                const size_t end = std::min(begin + chunk, total);
+                tasks.push_back(std::async(std::launch::async, [&, begin, end]() { fn(begin, end); }));
+            }
+            fn(0, std::min(chunk, total));
+            for (auto& task : tasks) task.get();
+        }
+
+export template<typename T, typename Fn>
+        T parallel_reduce_chunks(size_t total, size_t min_chunk, T init, Fn&& fn, size_t max_threads = worker_count()) {
+            if constexpr (!enable_par_execution) {
+                return fn(0, total);
+            }
+            if (total <= min_chunk) {
+                return fn(0, total);
+            }
+
+            const size_t threads = std::min(max_threads, std::min(worker_count(), (total + min_chunk - 1) / min_chunk));
+            if (threads <= 1) {
+                return fn(0, total);
+            }
+
+            const size_t chunk = (total + threads - 1) / threads;
+            std::vector<std::future<T>> tasks;
+            tasks.reserve(threads - 1);
+            for (size_t t = 1; t < threads; ++t) {
+                const size_t begin = t * chunk;
+                if (begin >= total) break;
+                const size_t end = std::min(begin + chunk, total);
+                tasks.push_back(std::async(std::launch::async, [&, begin, end]() { return fn(begin, end); }));
+            }
+            T result = fn(0, std::min(chunk, total));
+            for (auto& task : tasks) result += task.get();
+            return result + init;
+        }
+
+
 export namespace kernel {
         template<NumericType T, typename VecOp, typename ScalarOp>
         void dense_binary_apply(const T* lhs, const T* rhs, T* out, size_t n, VecOp vec_op, ScalarOp scalar_op) {
@@ -1270,64 +1325,6 @@ export namespace kernel {
             dense_scalar_apply_out(src, scalar, out, n,
                 [](auto lhs_vec, auto rhs_vec) { return SimdTraits<T>::div(lhs_vec, rhs_vec); },
                 [](const T& lhs, const T& rhs) { return lhs / rhs; }, true);
-        }
-
-        template<typename Fn>
-        void parallel_for_chunks(size_t total, size_t min_chunk, Fn&& fn, size_t max_threads = worker_count()) {
-            if constexpr (!enable_par_execution) {
-                fn(0, total);
-                return;
-            }
-            if (total <= min_chunk) {
-                fn(0, total);
-                return;
-            }
-
-            const size_t threads = std::min(max_threads, std::min(worker_count(), (total + min_chunk - 1) / min_chunk));
-            if (threads <= 1) {
-                fn(0, total);
-                return;
-            }
-
-            const size_t chunk = (total + threads - 1) / threads;
-            std::vector<std::future<void>> tasks;
-            tasks.reserve(threads - 1);
-            for (size_t t = 1; t < threads; ++t) {
-                const size_t begin = t * chunk;
-                if (begin >= total) break;
-                const size_t end = std::min(begin + chunk, total);
-                tasks.push_back(std::async(std::launch::async, [&, begin, end]() { fn(begin, end); }));
-            }
-            fn(0, std::min(chunk, total));
-            for (auto& task : tasks) task.get();
-        }
-
-        template<typename T, typename Fn>
-        T parallel_reduce_chunks(size_t total, size_t min_chunk, T init, Fn&& fn, size_t max_threads = worker_count()) {
-            if constexpr (!enable_par_execution) {
-                return fn(0, total);
-            }
-            if (total <= min_chunk) {
-                return fn(0, total);
-            }
-
-            const size_t threads = std::min(max_threads, std::min(worker_count(), (total + min_chunk - 1) / min_chunk));
-            if (threads <= 1) {
-                return fn(0, total);
-            }
-
-            const size_t chunk = (total + threads - 1) / threads;
-            std::vector<std::future<T>> tasks;
-            tasks.reserve(threads - 1);
-            for (size_t t = 1; t < threads; ++t) {
-                const size_t begin = t * chunk;
-                if (begin >= total) break;
-                const size_t end = std::min(begin + chunk, total);
-                tasks.push_back(std::async(std::launch::async, [&, begin, end]() { return fn(begin, end); }));
-            }
-            T result = fn(0, std::min(chunk, total));
-            for (auto& task : tasks) result += task.get();
-            return result + init;
         }
 
         template<typename T>
@@ -1792,8 +1789,6 @@ export namespace kernel {
     export using kernel::dense_blocked_matmul;
     export using kernel::dense_matmul_dispatch;
     export using kernel::dot_unrolled;
-    export using kernel::parallel_for_chunks;
-    export using kernel::parallel_reduce_chunks;
     export using kernel::transpose_dense;
     export using kernel::transpose_dense_into;
 
