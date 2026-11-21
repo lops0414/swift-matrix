@@ -219,7 +219,7 @@ export inline size_t ravel_index(const std::vector<size_t>& coords, const std::v
         }
 
 
-export namespace kernel {
+    export {
         inline size_t parse_cache_size_bytes(const std::string& raw_value) {
             if (raw_value.empty()) return 0;
             size_t numeric = 0;
@@ -641,39 +641,7 @@ export namespace kernel {
         }
     }
 
-    export using kernel::IndexSpec;
-    export using kernel::NoInitAllocator;
-    export using kernel::Slice;
-    export using kernel::abs_value;
-    export using kernel::conj_value;
-    export using kernel::cos_value;
-    export using kernel::exp_value;
-    export using kernel::log_value;
-    export using kernel::pow_value;
-    export using kernel::real_component;
-    export using kernel::sin_value;
-    export using kernel::sqrt_value;
-    export using kernel::tan_value;
     export using types::NumericType;
-    export using kernel::abs_value;
-    export using kernel::Slice;
-    export using kernel::IndexSpec;
-    export using kernel::MatmulTuning;
-    export using kernel::TransposeTuning;
-    export using kernel::DotTuning;
-    export using kernel::HardwareInfo;
-    export using kernel::PreparedMatmulRhs;
-    export using kernel::MatmulWorkspace;
-    export using kernel::NoInitAllocator;
-    export using kernel::conj_value;
-    export using kernel::sin_value;
-    export using kernel::cos_value;
-    export using kernel::tan_value;
-    export using kernel::exp_value;
-    export using kernel::log_value;
-    export using kernel::sqrt_value;
-    export using kernel::pow_value;
-    export using kernel::real_component;
     export using indexing::ellipsis;
     export using indexing::new_axis;
     export using indexing::none;
@@ -1287,7 +1255,7 @@ export template<NumericType T, typename VecOp, typename ScalarOp>
 
 
 export template<typename T>
-        void dense_blocked_matmul(const T* a, const T* b_t, T* c, size_t m, size_t n, size_t p, const kernel::MatmulTuning& tuning) {
+        void dense_blocked_matmul(const T* a, const T* b_t, T* c, size_t m, size_t n, size_t p, const MatmulTuning& tuning) {
             std::fill(c, c + m * p, T(0));
             parallel_for_chunks(m, matmul_par_threshold, [&](size_t row_begin, size_t row_end) {
                 for (size_t i0 = row_begin; i0 < row_end; i0 += tuning.block_m) {
@@ -1327,7 +1295,7 @@ export template<typename T>
         }
 
 export template<typename T>
-        void dense_leaf_matmul_square(const T* a, const T* b, T* c, size_t n, const kernel::MatmulTuning& tuning, size_t transpose_threads) {
+        void dense_leaf_matmul_square(const T* a, const T* b, T* c, size_t n, const MatmulTuning& tuning, size_t transpose_threads) {
             auto b_transposed = transpose_dense(b, n, n, transpose_threads);
             dense_blocked_matmul(a, b_transposed.data(), c, n, n, n, tuning);
         }
@@ -1340,7 +1308,7 @@ export template<typename T>
 
 export template<typename T>
         void dense_strassen_square_recursive(const T* a, const T* b, T* c, size_t n,
-            const kernel::MatmulTuning& tuning, size_t transpose_threads) {
+            const MatmulTuning& tuning, size_t transpose_threads) {
             if (n <= strassen_leaf_threshold) {
                 dense_leaf_matmul_square(a, b, c, n, tuning, transpose_threads);
                 return;
@@ -1406,7 +1374,7 @@ export template<typename T>
 
 export template<typename T>
         void dense_strassen_square_padded(const T* a, const T* b, T* c, size_t n,
-            const kernel::MatmulTuning& tuning, size_t transpose_threads) {
+            const MatmulTuning& tuning, size_t transpose_threads) {
             if (n <= strassen_leaf_threshold) {
                 dense_leaf_matmul_square(a, b, c, n, tuning, transpose_threads);
                 return;
@@ -1434,7 +1402,7 @@ export template<typename T>
 
 export template<typename T>
         void dense_matmul_dispatch(const T* a, const T* b, T* c, size_t m, size_t n, size_t p,
-            const kernel::MatmulTuning& tuning, size_t transpose_threads) {
+            const MatmulTuning& tuning, size_t transpose_threads) {
             if constexpr (std::is_floating_point_v<T>) {
                 if (m == n && n == p && m >= strassen_threshold) {
                     dense_strassen_square_padded(a, b, c, m, tuning, transpose_threads);
@@ -1442,7 +1410,7 @@ export template<typename T>
                 }
             }
 
-            auto& b_transposed = kernel::thread_local_dense_buffer<T, 0>(n * p);
+            auto& b_transposed = thread_local_dense_buffer<T, 0>(n * p);
             transpose_dense_into(b, b_transposed.data(), n, p, transpose_threads);
             dense_blocked_matmul(a, b_transposed.data(), c, m, n, p, tuning);
         }
@@ -2097,7 +2065,7 @@ export template<typename T>
             }
             else {
                 res = Mat<T>::uninitialized(std::array<size_t, 2>{n, m}, precision_mode);
-                const auto tuning = kernel::runtime_transpose_tuning<T>();
+                const auto tuning = runtime_transpose_tuning<T>();
                 transpose_dense_into(dense_data.data(), res.dense_data.data(), m, n, tuning.threads);
             }
             return res;
@@ -2590,9 +2558,9 @@ export template<typename T>
 
         // ================= 极速并行矩阵乘法 =================
         template<NumericType Target = T>
-        kernel::PreparedMatmulRhs<Target> prepare_matmul_rhs() const {
+        PreparedMatmulRhs<Target> prepare_matmul_rhs() const {
             assert(ndim() == 2);
-            kernel::PreparedMatmulRhs<Target> prepared;
+            PreparedMatmulRhs<Target> prepared;
             prepared.rows = shape[0];
             prepared.cols = shape[1];
 
@@ -2607,7 +2575,7 @@ export template<typename T>
             }
 
             prepared.transposed_rhs.resize(size());
-            const auto transpose_tuning = kernel::runtime_transpose_tuning<Target>();
+            const auto transpose_tuning = runtime_transpose_tuning<Target>();
             transpose_dense_into(prepared.dense_rhs.data(), prepared.transposed_rhs.data(), prepared.rows, prepared.cols, transpose_tuning.threads);
             return prepared;
         }
@@ -2619,7 +2587,7 @@ export template<typename T>
             return out;
         }
 
-        Mat<T> matmul(const kernel::PreparedMatmulRhs<T>& prepared_rhs) const {
+        Mat<T> matmul(const PreparedMatmulRhs<T>& prepared_rhs) const {
             Mat<T> out = Mat<T>::uninitialized(std::array<size_t, 2>{shape[0], prepared_rhs.cols}, precision_mode);
             matmul_into(prepared_rhs, out);
             return out;
@@ -2627,11 +2595,11 @@ export template<typename T>
 
         template<NumericType U>
         void matmul_into(const Mat<U>& rhs, Mat<T>& out) const {
-            kernel::MatmulWorkspace<T> workspace;
+            MatmulWorkspace<T> workspace;
             matmul_into(rhs, out, workspace);
         }
 
-        void matmul_into(const kernel::PreparedMatmulRhs<T>& prepared_rhs, Mat<T>& out) const {
+        void matmul_into(const PreparedMatmulRhs<T>& prepared_rhs, Mat<T>& out) const {
             assert(ndim() == 2 && shape[1] == prepared_rhs.rows);
             const size_t m = shape[0], n = shape[1], p = prepared_rhs.cols;
 
@@ -2650,8 +2618,8 @@ export template<typename T>
 
             const T* A_ptr = dense_data.data();
             T* C_ptr = out.dense_data.data();
-            const auto tuning = kernel::runtime_matmul_tuning<T>();
-            const auto transpose_tuning = kernel::runtime_transpose_tuning<T>();
+            const auto tuning = runtime_matmul_tuning<T>();
+            const auto transpose_tuning = runtime_transpose_tuning<T>();
             if constexpr (std::is_floating_point_v<T>) {
                 if (m == n && n == p && m >= strassen_threshold) {
                     dense_strassen_square_padded(A_ptr, prepared_rhs.dense_rhs.data(), C_ptr, m, tuning, transpose_tuning.threads);
@@ -2662,7 +2630,7 @@ export template<typename T>
         }
 
         template<NumericType U>
-        void matmul_into(const Mat<U>& rhs, Mat<T>& out, kernel::MatmulWorkspace<T>& workspace) const {
+        void matmul_into(const Mat<U>& rhs, Mat<T>& out, MatmulWorkspace<T>& workspace) const {
             assert(ndim() == 2 && rhs.ndim() == 2 && shape[1] == rhs.shape[0]);
             size_t m = shape[0], n = shape[1], p = rhs.shape[1];
 
@@ -2684,8 +2652,8 @@ export template<typename T>
             out.dense_data.resize(m * p);
             const T* A_ptr = vec_a;
             T* C_ptr = out.dense_data.data();
-            const auto tuning = kernel::runtime_matmul_tuning<T>();
-            const auto transpose_tuning = kernel::runtime_transpose_tuning<T>();
+            const auto tuning = runtime_matmul_tuning<T>();
+            const auto transpose_tuning = runtime_transpose_tuning<T>();
 
             if constexpr (std::is_same_v<T, U>) {
                 const bool can_reuse_rhs = !rhs.is_sparse &&
@@ -2745,7 +2713,7 @@ export template<typename T>
 
             const T* lhs = vec_a;
             const size_t count = size();
-            const auto tuning = kernel::runtime_dot_tuning<T>();
+            const auto tuning = runtime_dot_tuning<T>();
             if constexpr (std::is_same_v<T, U>) {
                 const T* rhs_ptr = reinterpret_cast<const T*>(vec_b);
                 return parallel_reduce_chunks<T>(count, tuning.min_chunk, T(0), [&](size_t begin, size_t end) {
