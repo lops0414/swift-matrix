@@ -6,28 +6,21 @@
 #include <libcmaes/eigenmvn.hpp>
 #include <libcmaes/opti_err.hpp>
 
-#include <algorithm>
-#include <cmath>
-#include <fstream>
-#include <functional>
-#include <limits>
-#include <numeric>
-#include <random>
-#include <vector>
+#endif
 
 namespace libcmaes {
 
-using FitFunc = std::function<double(const double*, const int&)>;
-using GradFunc = std::function<dVec(const double*, const int&)>;
+export using FitFunc = std::function<double(const double*, const int&)>;
+export using GradFunc = std::function<dVec(const double*, const int&)>;
 
 using EvalFunc = std::function<void(const dMat&, const dMat&)>;
 using AskFunc = std::function<dMat()>;
 using TellFunc = std::function<void()>;
 
-template <class TParameters, class TSolutions>
+export template <class TParameters, class TSolutions>
 using ProgressFunc = std::function<int(const TParameters&, const TSolutions&)>;
 
-template <class TParameters, class TSolutions>
+export template <class TParameters, class TSolutions>
 using PlotFunc = std::function<int(const TParameters&, const TSolutions&, std::ofstream&)>;
 
 template <typename T>
@@ -35,7 +28,7 @@ inline int sgn(T value) {
     return (T(0) < value) - (value < T(0));
 }
 
-template <class TParameters, class TSolutions, class TStopCriteria>
+export template <class TParameters, class TSolutions, class TStopCriteria>
 class ESOStrategy {
 public:
     ESOStrategy() = default;
@@ -297,4 +290,4 @@ private:
 
 } // namespace libcmaes
 
-#endif // LIBCMAES_ESOSTRATEGY_HPP
+

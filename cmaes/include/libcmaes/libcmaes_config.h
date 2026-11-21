@@ -1,0 +1,10 @@
+#pragma once
+#ifndef LIBCMAES_CONFIG_H
+#define LIBCMAES_CONFIG_H
+
+#define LIBCMAES_VERSION_MAJOR 0
+#define LIBCMAES_VERSION_MINOR 10
+#define LIBCMAES_VERSION_PATCH 0
+#define LIBCMAES_VERSION "0.10-port-np-mat"
+
+#endif

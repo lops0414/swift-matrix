@@ -3,17 +3,11 @@
 #define NP_COMPAT_RANDOM_HPP
 
 #include <np/matrix.hpp>
+#endif
 #include <np/compat/manipulation.hpp>
 
-#include <algorithm>
-#include <cmath>
-#include <cstddef>
-#include <cstdint>
-#include <limits>
-#include <random>
-#include <vector>
 
-namespace np::compat {
+export namespace np::compat {
 
 using np::Mat;
 
@@ -201,4 +195,4 @@ Mat<T> rayleigh(double scale, const std::vector<std::size_t>& shape) {
 
 } // namespace np::compat
 
-#endif // NP_COMPAT_RANDOM_HPP
+

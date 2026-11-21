@@ -10,17 +10,11 @@
 // long as the view is used. There is intentionally no shared_ptr here.
 #include <np/matrix.hpp>
 
-#include <algorithm>
-#include <cassert>
-#include <cstddef>
-#include <cstdlib>
-#include <span>
-#include <utility>
-#include <vector>
+#endif
 
 namespace np {
 
-template <NumericType T>
+export template <NumericType T>
 class MatView {
 public:
     using value_type = T;
@@ -181,6 +175,7 @@ private:
     std::vector<std::ptrdiff_t> _strides;
 };
 
+
 } // namespace np
 
-#endif // NP_MAT_VIEW_HPP
+

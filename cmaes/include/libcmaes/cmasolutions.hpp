@@ -5,16 +5,11 @@
 #include <libcmaes/candidate.hpp>
 #include <libcmaes/cmaparameters.hpp>
 
-#include <algorithm>
-#include <cmath>
-#include <iostream>
-#include <limits>
-#include <random>
-#include <vector>
+#endif
 
 namespace libcmaes {
 
-class CMASolutions {
+export class CMASolutions {
 public:
     CMASolutions() = default;
 
@@ -414,4 +409,4 @@ inline std::string CMASolutions::status_msg() const {
 
 } // namespace libcmaes
 
-#endif // LIBCMAES_CMASOLUTIONS_HPP
+

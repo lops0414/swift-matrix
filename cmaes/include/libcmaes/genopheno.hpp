@@ -6,14 +6,13 @@
 #include <libcmaes/pwq_bound_strategy.hpp>
 #include <libcmaes/scaling.hpp>
 
-#include <functional>
-#include <vector>
+#endif
 
 namespace libcmaes {
 
-using TransFunc = std::function<void(const double*, double*, const int&)>;
+export using TransFunc = std::function<void(const double*, double*, const int&)>;
 
-template <class TBoundStrategy = NoBoundStrategy, class TScalingStrategy = NoScalingStrategy>
+export template <class TBoundStrategy = NoBoundStrategy, class TScalingStrategy = NoScalingStrategy>
 class GenoPheno {
 public:
     GenoPheno() : _id(true) {}
@@ -137,4 +136,4 @@ private:
 
 } // namespace libcmaes
 
-#endif // LIBCMAES_GENOPHENO_HPP
+

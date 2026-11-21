@@ -6,17 +6,14 @@
 // their storage, so these overloads materialize via to_owned(); the zero-copy
 // element-wise/reduction paths remain in math.hpp / view_algorithms.hpp.
 #include <np/mat_view.hpp>
+#endif
 #include <np/compat/extras.hpp>
 #include <np/compat/extras2.hpp>
 #include <np/compat/extras3.hpp>
 #include <np/compat/extras6.hpp>
 
-#include <cstddef>
-#include <optional>
-#include <utility>
-#include <vector>
 
-namespace np::compat {
+export namespace np::compat {
 
 template <NumericType T>
 Mat<std::size_t> bincount(const MatView<T>& input, std::size_t minlength = 0) {
@@ -205,4 +202,4 @@ Mat<T> einsum(const std::string& equation, const std::vector<MatView<T>>& operan
 
 } // namespace np::compat
 
-#endif // NP_COMPAT_VIEW_EXTRAS_HPP
+

@@ -3,16 +3,12 @@
 #define NP_COMPAT_FFT_HPP
 
 #include <np/matrix.hpp>
+#endif
 #include <np/compat/math.hpp>
 #include <np/compat/manipulation.hpp>
 
-#include <cmath>
-#include <cstddef>
-#include <numbers>
-#include <optional>
-#include <vector>
 
-namespace np::compat {
+export namespace np::compat {
 
 using np::Complex;
 using np::Mat;
@@ -195,4 +191,4 @@ inline Mat<double> rfftfreq(int n, double d = 1.0) {
 
 } // namespace np::compat
 
-#endif // NP_COMPAT_FFT_HPP
+

@@ -1,4 +1,4 @@
-#include <libcmaes/cmaes.hpp>
+import np;
 
 #include <utils/aver.hpp>
 #include <utils/console.hpp>
@@ -66,7 +66,7 @@ libcmaes::CMASolutions run_algorithm(int algorithm, int dimension, int max_feval
 
 void test_simd_and_version() {
     log_title("SIMD / version");
-    constexpr std::size_t width = np::detail::simd_traits<double>::vec_size;
+    constexpr std::size_t width = np::simd_width_double;
     utils::console("  np::Mat double SIMD width = {}\n", width).wait();
     aver::verify(width >= 4, "CMA-ES tests require the AVX2-width np::Mat backend");
     utils::console("  libcmaes port version = {}\n", std::string_view(libcmaes::version())).wait();
@@ -163,7 +163,7 @@ void test_eigenmvn() {
     aver::verify(std::abs(cov01 - 0.5) < 0.1, "sample covariance near off-diagonal");
 
     const libcmaes::dMat inverse_sqrt = sampler.inverse_sqrt();
-    const libcmaes::dMat check = np::matmul(np::matmul(covariance, inverse_sqrt), inverse_sqrt);
+    const libcmaes::dMat check = covariance.matmul(inverse_sqrt).matmul(inverse_sqrt);
     aver::verify(std::abs(libcmaes::mat_at(check, 0, 0) - 1.0) < 1e-9, "inverse sqrt diagonal 0");
     aver::verify(std::abs(libcmaes::mat_at(check, 1, 1) - 1.0) < 1e-9, "inverse sqrt diagonal 1");
     aver::verify(std::abs(libcmaes::mat_at(check, 0, 1)) < 1e-9, "inverse sqrt off-diagonal");
@@ -202,8 +202,10 @@ void test_covariance_updates() {
 
     libcmaes::dVec expected_mean = libcmaes::zero_vec(dimension);
     for (int i = 0; i < parameters._mu; ++i) {
-        expected_mean += solutions._candidates.at(static_cast<std::size_t>(i)).get_x_dvec() *
-            parameters._weights.dense_data[i];
+        const libcmaes::dVec candidate = solutions._candidates.at(static_cast<std::size_t>(i)).get_x_dvec();
+        for (std::size_t j = 0; j < candidate.size(); ++j) {
+            expected_mean.dense_data[j] += candidate.dense_data[j] * parameters._weights.dense_data[i];
+        }
     }
 
     libcmaes::EigenMultivariateNormal sampler(false, static_cast<uint64_t>(parameters._seed));
@@ -738,6 +740,38 @@ void test_manual_ask_tell() {
 
 } // namespace
 
+void test_contour_and_pli() {
+    log_title("contour / profile likelihood");
+    libcmaes::contour curve;
+    curve.add_point(1.0, 2.0);
+    curve.add_point(3.0, 4.0);
+    aver::verify(curve.points().size() == 2 && curve.points()[1].second == 4.0,
+        "libcmaes::contour points");
+
+    libcmaes::dVec center = { 1.0, 2.0 };
+    libcmaes::pli profile(0, 3, 2, center, 1.0, 0.1, 0.1);
+    profile._fvaluem[0] = 2.0;
+    profile._fvaluem[1] = 1.5;
+    profile._fvaluem[5] = 1.5;
+    profile._fvaluem[6] = 2.0;
+    int lower = 0;
+    int upper = 0;
+    const std::pair<double, double> bounds = profile.getMinMax(1.5, lower, upper);
+    aver::verify(bounds.first <= bounds.second, "libcmaes::pli getMinMax");
+    profile.setErrMinMax();
+    aver::verify(profile.minmax().first <= profile.minmax().second, "libcmaes::pli setErrMinMax");
+}
+void test_errstats_and_surrogate() {
+    log_title("errstats / surrogate headers");
+    libcmaes::FitFunc function = sphere(2);
+    std::vector<double> x0 = { 1.0, -1.0 };
+    libcmaes::CMAParameters<> parameters(x0, 0.5, 8, 11);
+    libcmaes::CMASolutions solutions;
+    solutions._best_candidates_hist.push_back(libcmaes::Candidate(2.0, libcmaes::dVec{ 1.0, -1.0 }));
+    const libcmaes::pli profile = libcmaes::errstats<>::profile_likelihood(function, parameters, solutions, 0, false, 3);
+    aver::verify(profile._fvaluem.size() == 7, "libcmaes::errstats profile_likelihood samples");
+    aver::verify(profile._xm.shape[0] == 7 && profile._xm.shape[1] == 2, "libcmaes::errstats profile points");
+}
 int main() {
     utils::console("===== libcmaes -> np::Mat port test suite =====\n").wait();
 
@@ -758,6 +792,8 @@ int main() {
     test_stop_criteria_all();
     test_genopheno_and_direct_optimizer();
     test_manual_ask_tell();
+    test_contour_and_pli();
+    test_errstats_and_surrogate();
 
     utils::console("\n===== ALL CMA-ES TESTS PASSED =====\n").wait();
     return 0;

@@ -1,4 +1,4 @@
-#include <np/compat/manipulation.hpp>
+import np;
 
 #include <utils/aver.hpp>
 #include <utils/console.hpp>

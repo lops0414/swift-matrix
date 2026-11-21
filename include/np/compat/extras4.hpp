@@ -3,17 +3,11 @@
 #define NP_COMPAT_EXTRAS4_HPP
 
 #include <np/matrix.hpp>
+#endif
 #include <np/compat/manipulation.hpp>
 
-#include <algorithm>
-#include <cmath>
-#include <cstddef>
-#include <bit>
-#include <cstdint>
-#include <limits>
-#include <vector>
 
-namespace np::compat {
+export namespace np::compat {
 
 using np::Mat;
 
@@ -117,4 +111,4 @@ inline Mat<std::size_t> mask_indices(std::size_t n, bool upper, int k = 0) {
 
 } // namespace np::compat
 
-#endif // NP_COMPAT_EXTRAS4_HPP
+

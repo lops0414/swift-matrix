@@ -4,11 +4,11 @@
 
 #include <libcmaes/esostrategy.hpp>
 
-#include <chrono>
+#endif
 
 namespace libcmaes {
 
-template <class TESOStrategy, class TParameters, class TSolutions = CMASolutions>
+export template <class TESOStrategy, class TParameters, class TSolutions = CMASolutions>
 class ESOptimizer : public TESOStrategy {
 public:
     ESOptimizer() = default;
@@ -33,4 +33,4 @@ public:
 
 } // namespace libcmaes
 
-#endif // LIBCMAES_ESOPTIMIZER_HPP
+

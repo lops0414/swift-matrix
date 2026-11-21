@@ -4,18 +4,11 @@
 
 #include <libcmaes/genopheno.hpp>
 
-#include <chrono>
-#include <cmath>
-#include <cstdint>
-#include <limits>
-#include <map>
-#include <string>
-#include <unordered_map>
-#include <vector>
+#endif
 
 namespace libcmaes {
 
-template <class TGenoPheno = GenoPheno<NoBoundStrategy>>
+export template <class TGenoPheno = GenoPheno<NoBoundStrategy>>
 class Parameters {
 public:
     Parameters() = default;
@@ -202,4 +195,4 @@ public:
 
 } // namespace libcmaes
 
-#endif // LIBCMAES_PARAMETERS_HPP
+

@@ -3,16 +3,9 @@
 #define NP_COMPAT_REDUCTIONS_HPP
 
 #include <np/matrix.hpp>
+#endif
 
-#include <algorithm>
-#include <cmath>
-#include <cstddef>
-#include <limits>
-#include <numeric>
-#include <optional>
-#include <vector>
-
-namespace np::compat {
+export namespace np::compat {
 
 using np::Mat;
 
@@ -571,4 +564,4 @@ template <NumericType T>
 Mat<T> nanquantile(const Mat<T>& input, double q, int axis) { return nanpercentile(input, q * 100.0, axis); }
 } // namespace np::compat
 
-#endif // NP_COMPAT_REDUCTIONS_HPP
+

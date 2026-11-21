@@ -3,19 +3,11 @@
 #define NP_COMPAT_EXTRAS2_HPP
 
 #include <np/matrix.hpp>
+#endif
 #include <np/compat/extras.hpp>
 
-#include <algorithm>
-#include <cmath>
-#include <cstddef>
-#include <limits>
-#include <numeric>
-#include <stdexcept>
-#include <string>
-#include <utility>
-#include <vector>
 
-namespace np::compat {
+export namespace np::compat {
 
 using np::Mat;
 
@@ -294,4 +286,4 @@ inline std::vector<std::string> einsum_path(std::string_view equation) {
 
 } // namespace np::compat
 
-#endif // NP_COMPAT_EXTRAS2_HPP
+

@@ -8,13 +8,11 @@
 // element-wise/reduction paths (math.hpp, view_algorithms.hpp) stay zero-copy;
 // these overloads exist so callers can pass MatView without manual to_owned().
 #include <np/mat_view.hpp>
+#endif
 #include <np/compat/manipulation.hpp>
 
-#include <optional>
-#include <utility>
-#include <vector>
 
-namespace np::compat {
+export namespace np::compat {
 
 template <NumericType T>
 Mat<T> reshape(const MatView<T>& input, const std::vector<std::size_t>& shape) {
@@ -200,4 +198,4 @@ std::pair<Mat<T>, Mat<T>> meshgrid(const MatView<T>& x, const MatView<T>& y) {
 
 } // namespace np::compat
 
-#endif // NP_COMPAT_VIEW_MANIPULATION_HPP
+

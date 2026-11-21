@@ -2,7 +2,7 @@
 #ifndef LIBCMAES_OPTI_ERR_HPP
 #define LIBCMAES_OPTI_ERR_HPP
 
-enum {
+export enum {
     OPTI_SUCCESS = 0,
     OPTI_STOP,
     OPTI_ALREADY_MINIMIZED,
@@ -13,3 +13,4 @@ enum {
 };
 
 #endif // LIBCMAES_OPTI_ERR_HPP
+

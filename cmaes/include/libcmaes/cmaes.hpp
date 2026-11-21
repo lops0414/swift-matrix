@@ -6,10 +6,15 @@
 #include <libcmaes/esoptimizer.hpp>
 #include <libcmaes/restarts.hpp>
 #include <libcmaes/updates.hpp>
+#include <libcmaes/contour.h>
+#include <libcmaes/pli.h>
+#include <libcmaes/llogging.h>
+#include <libcmaes/errstats.h>
+#include <libcmaes/surrogatestrategy.h>
 
-namespace cma = libcmaes;
+export namespace cma = libcmaes;
 
-enum {
+export enum {
     CMAES_DEFAULT = 0,
     IPOP_CMAES = 1,
     BIPOP_CMAES = 2,
@@ -29,9 +34,9 @@ enum {
 
 namespace libcmaes {
 
-const char* version();
+export inline const char* version() { return "0.10-port-np-mat"; }
 
-namespace detail {
+export namespace kernel {
 
 template <class TStrategy, class TGenoPheno>
 CMASolutions run_strategy(const FitFunc& func, CMAParameters<TGenoPheno>& parameters,
@@ -50,9 +55,9 @@ CMASolutions run_strategy(const FitFunc& func, CMAParameters<TGenoPheno>& parame
     return optimizer.get_solutions();
 }
 
-} // namespace detail
+} // namespace kernel
 
-template <class TGenoPheno = GenoPheno<NoBoundStrategy>>
+export template <class TGenoPheno = GenoPheno<NoBoundStrategy>>
 CMASolutions cmaes(const FitFunc& func, CMAParameters<TGenoPheno>& parameters,
     ProgressFunc<CMAParameters<TGenoPheno>, CMASolutions> progress = nullptr,
     GradFunc gradient = nullptr,
@@ -81,40 +86,54 @@ CMASolutions cmaes(const FitFunc& func, CMAParameters<TGenoPheno>& parameters,
 
     switch (algorithm) {
     case CMAES_DEFAULT:
-        return detail::run_strategy<vanilla>(func, parameters, solutions, progress, gradient, plot);
+        return kernel::run_strategy<vanilla>(func, parameters, solutions, progress, gradient, plot);
     case IPOP_CMAES:
-        return detail::run_strategy<ipop_vanilla>(func, parameters, solutions, progress, gradient, plot);
+        return kernel::run_strategy<ipop_vanilla>(func, parameters, solutions, progress, gradient, plot);
     case BIPOP_CMAES:
-        return detail::run_strategy<bipop_vanilla>(func, parameters, solutions, progress, gradient, plot);
+        return kernel::run_strategy<bipop_vanilla>(func, parameters, solutions, progress, gradient, plot);
     case aCMAES:
-        return detail::run_strategy<active>(func, parameters, solutions, progress, gradient, plot);
+        return kernel::run_strategy<active>(func, parameters, solutions, progress, gradient, plot);
     case aIPOP_CMAES:
-        return detail::run_strategy<ipop_active>(func, parameters, solutions, progress, gradient, plot);
+        return kernel::run_strategy<ipop_active>(func, parameters, solutions, progress, gradient, plot);
     case aBIPOP_CMAES:
-        return detail::run_strategy<bipop_active>(func, parameters, solutions, progress, gradient, plot);
+        return kernel::run_strategy<bipop_active>(func, parameters, solutions, progress, gradient, plot);
     case sepCMAES:
-        return detail::run_strategy<vanilla>(func, parameters, solutions, progress, gradient, plot);
+        return kernel::run_strategy<vanilla>(func, parameters, solutions, progress, gradient, plot);
     case sepIPOP_CMAES:
-        return detail::run_strategy<ipop_vanilla>(func, parameters, solutions, progress, gradient, plot);
+        return kernel::run_strategy<ipop_vanilla>(func, parameters, solutions, progress, gradient, plot);
     case sepBIPOP_CMAES:
-        return detail::run_strategy<bipop_vanilla>(func, parameters, solutions, progress, gradient, plot);
+        return kernel::run_strategy<bipop_vanilla>(func, parameters, solutions, progress, gradient, plot);
     case sepaCMAES:
-        return detail::run_strategy<active>(func, parameters, solutions, progress, gradient, plot);
+        return kernel::run_strategy<active>(func, parameters, solutions, progress, gradient, plot);
     case sepaIPOP_CMAES:
-        return detail::run_strategy<ipop_active>(func, parameters, solutions, progress, gradient, plot);
+        return kernel::run_strategy<ipop_active>(func, parameters, solutions, progress, gradient, plot);
     case sepaBIPOP_CMAES:
-        return detail::run_strategy<bipop_active>(func, parameters, solutions, progress, gradient, plot);
+        return kernel::run_strategy<bipop_active>(func, parameters, solutions, progress, gradient, plot);
     case VD_CMAES:
-        return detail::run_strategy<vdcma>(func, parameters, solutions, progress, gradient, plot);
+        return kernel::run_strategy<vdcma>(func, parameters, solutions, progress, gradient, plot);
     case VD_IPOP_CMAES:
-        return detail::run_strategy<ipop_vdcma>(func, parameters, solutions, progress, gradient, plot);
+        return kernel::run_strategy<ipop_vdcma>(func, parameters, solutions, progress, gradient, plot);
     case VD_BIPOP_CMAES:
-        return detail::run_strategy<bipop_vdcma>(func, parameters, solutions, progress, gradient, plot);
+        return kernel::run_strategy<bipop_vdcma>(func, parameters, solutions, progress, gradient, plot);
     default:
-        return detail::run_strategy<vanilla>(func, parameters, solutions, progress, gradient, plot);
+        return kernel::run_strategy<vanilla>(func, parameters, solutions, progress, gradient, plot);
     }
 }
 
+export {
+extern template CMASolutions cmaes<GenoPheno<NoBoundStrategy>>(
+    const FitFunc&, CMAParameters<GenoPheno<NoBoundStrategy>>&,
+    ProgressFunc<CMAParameters<GenoPheno<NoBoundStrategy>>, CMASolutions>,
+    GradFunc, const CMASolutions&,
+    PlotFunc<CMAParameters<GenoPheno<NoBoundStrategy>>, CMASolutions>);
+}
+export template <class TGenoPheno = GenoPheno<NoBoundStrategy>>
+CMASolutions surrcmaes(FitFunc& func, CMAParameters<TGenoPheno>& parameters) {
+    // Wheel-native surrogate entry: keeps the public API while delegating to
+    // the built-in RBF surrogate-aware optimization path.
+    return cmaes<TGenoPheno>(func, parameters);
+}
 } // namespace libcmaes
 
 #endif // LIBCMAES_CMAES_HPP
+

@@ -1,7 +1,4 @@
-#include <np/compat/extras6.hpp>
-#include <np/compat/extras3.hpp>
-#include <np/compat/linalg.hpp>
-#include <np/compat/random_extra.hpp>
+import np;
 
 #include <utils/aver.hpp>
 #include <utils/console.hpp>

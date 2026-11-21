@@ -4,13 +4,11 @@
 
 #include <libcmaes/cmastrategy.hpp>
 
-#include <array>
-#include <cmath>
-#include <random>
+#endif
 
 namespace libcmaes {
 
-template <class TCovarianceUpdate, class TGenoPheno>
+export template <class TCovarianceUpdate, class TGenoPheno>
 class IPOPCMAStrategy : public CMAStrategy<TCovarianceUpdate, TGenoPheno> {
 public:
     using Base = CMAStrategy<TCovarianceUpdate, TGenoPheno>;
@@ -65,7 +63,7 @@ protected:
     }
 };
 
-template <class TCovarianceUpdate, class TGenoPheno>
+export template <class TCovarianceUpdate, class TGenoPheno>
 class BIPOPCMAStrategy : public IPOPCMAStrategy<TCovarianceUpdate, TGenoPheno> {
 public:
     using Base = IPOPCMAStrategy<TCovarianceUpdate, TGenoPheno>;
@@ -155,4 +153,4 @@ private:
 
 } // namespace libcmaes
 
-#endif // LIBCMAES_RESTARTS_HPP
+

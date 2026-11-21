@@ -1,4 +1,4 @@
-#include <np/compat/linalg.hpp>
+import np;
 
 #include <utils/aver.hpp>
 #include <utils/console.hpp>

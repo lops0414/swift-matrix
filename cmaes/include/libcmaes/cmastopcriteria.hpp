@@ -5,20 +5,14 @@
 #include <libcmaes/cmaparameters.hpp>
 #include <libcmaes/cmasolutions.hpp>
 
-#include <algorithm>
-#include <cmath>
-#include <functional>
-#include <limits>
-#include <map>
-#include <string>
-#include <vector>
+#endif
 
 namespace libcmaes {
 
 template <class TGenoPheno>
 using StopCriteriaFunc = std::function<int(const CMAParameters<TGenoPheno>&, const CMASolutions&)>;
 
-enum CMAStopCritType {
+export enum CMAStopCritType {
     CONT = 0,
     AUTOMAXITER = 7,
     TOLHISTFUN = 1,
@@ -34,7 +28,7 @@ enum CMAStopCritType {
     FTARGET = 10
 };
 
-template <class TGenoPheno = GenoPheno<NoBoundStrategy>>
+export template <class TGenoPheno = GenoPheno<NoBoundStrategy>>
 class StopCriteria {
 public:
     explicit StopCriteria(const StopCriteriaFunc<TGenoPheno>& function) : _sfunc(function) {}
@@ -55,7 +49,7 @@ inline double median(std::vector<double> scores) {
     return scores[size / 2];
 }
 
-template <class TGenoPheno = GenoPheno<NoBoundStrategy>>
+export template <class TGenoPheno = GenoPheno<NoBoundStrategy>>
 class CMAStopCriteria {
 public:
     CMAStopCriteria() : _active(true) {
@@ -246,4 +240,4 @@ private:
 
 } // namespace libcmaes
 
-#endif // LIBCMAES_CMASTOPCRITERIA_HPP
+

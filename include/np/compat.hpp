@@ -21,6 +21,7 @@
 #include <np/compat/extras4.hpp>
 #include <np/compat/extras5.hpp>
 #include <np/compat/extras6.hpp>
+#include <np/compat/view_algorithms.hpp>
 #include <np/compat/view_manipulation.hpp>
 #include <np/compat/view_linalg.hpp>
 #include <np/compat/view_fft_poly.hpp>

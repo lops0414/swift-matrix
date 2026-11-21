@@ -4,14 +4,11 @@
 
 #include <libcmaes/parameters.hpp>
 
-#include <algorithm>
-#include <cmath>
-#include <limits>
-#include <vector>
+#endif
 
 namespace libcmaes {
 
-template <class TGenoPheno = GenoPheno<NoBoundStrategy>>
+export template <class TGenoPheno = GenoPheno<NoBoundStrategy>>
 class CMAParameters : public Parameters<TGenoPheno> {
 public:
     CMAParameters() = default;
@@ -250,4 +247,4 @@ public:
 
 } // namespace libcmaes
 
-#endif // LIBCMAES_CMAPARAMETERS_HPP
+

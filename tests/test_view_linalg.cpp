@@ -1,5 +1,4 @@
-#include <np/compat/view_linalg.hpp>
-#include <np/compat/view_algorithms.hpp>
+import np;
 
 #include <utils/aver.hpp>
 #include <utils/console.hpp>

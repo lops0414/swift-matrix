@@ -1,4 +1,4 @@
-#include <np/compat/view_extras.hpp>
+import np;
 
 #include <utils/aver.hpp>
 #include <utils/console.hpp>

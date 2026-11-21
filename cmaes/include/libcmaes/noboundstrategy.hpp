@@ -4,12 +4,11 @@
 
 #include <libcmaes/eo_matrix.hpp>
 
-#include <limits>
-#include <vector>
+#endif
 
 namespace libcmaes {
 
-class NoBoundStrategy {
+export class NoBoundStrategy {
 public:
     NoBoundStrategy(const double* lbounds = nullptr, const double* ubounds = nullptr, const int dim = 0) {
         (void)lbounds;
@@ -59,4 +58,4 @@ private:
 
 } // namespace libcmaes
 
-#endif // LIBCMAES_NOBOUNDSTRATEGY_HPP
+

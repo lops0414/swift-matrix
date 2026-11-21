@@ -1,6 +1,4 @@
-#include <np/compat/extras4.hpp>
-#include <np/compat/random_extra.hpp>
-#include <np/compat/polynomial.hpp>
+import np;
 
 #include <utils/aver.hpp>
 #include <utils/console.hpp>

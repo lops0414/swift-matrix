@@ -4,12 +4,11 @@
 
 #include <libcmaes/eo_matrix.hpp>
 
-#include <limits>
-#include <vector>
+#endif
 
 namespace libcmaes {
 
-class Candidate {
+export class Candidate {
 public:
     Candidate() = default;
 
@@ -48,7 +47,7 @@ protected:
     int _rank = -1;
 };
 
-class RankedCandidate : public Candidate {
+export class RankedCandidate : public Candidate {
 public:
     RankedCandidate(const double& fvalue_mut, const Candidate& candidate, const int& index)
         : Candidate(candidate.get_fvalue(), dVec()), _idx(index), _fvalue_mut(fvalue_mut) {}
@@ -64,4 +63,4 @@ public:
 
 } // namespace libcmaes
 
-#endif // LIBCMAES_CANDIDATE_HPP
+

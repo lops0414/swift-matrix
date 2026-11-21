@@ -9,16 +9,15 @@
 #include <np/compat/math.hpp>
 #include <np/compat/manipulation.hpp>
 
-#include <span>
-#include <vector>
+#endif
 
-namespace np::compat {
+export namespace np::compat {
 
 using np::MatView;
 
 template <NumericType T>
 T contiguous_sum(std::span<const T> data) {
-    using traits = detail::simd_traits<T>;
+    using traits = np::SimdTraits<T>;
     if constexpr (traits::vec_size > 1) {
         constexpr std::size_t width = traits::vec_size;
         typename traits::vec_t accumulator = traits::zero();
@@ -41,7 +40,7 @@ template <NumericType T>
 T sum(const MatView<T>& view) {
     if (view.size() == 0) return T(0);
     if (view.is_contiguous()) {
-        return detail::parallel_reduce_chunks<T>(view.size(), std::size_t{ 1 } << 18, T(0),
+        return kernel::parallel_reduce_chunks<T>(view.size(), std::size_t{ 1 } << 18, T(0),
             [&](std::size_t begin, std::size_t end) {
                 return contiguous_sum<T>(view.data().subspan(begin, end - begin));
             });
@@ -61,9 +60,9 @@ T dot(const MatView<T>& lhs, const MatView<T>& rhs) {
     assert(lhs.size() == rhs.size());
     if (lhs.size() == 0) return T(0);
     if (lhs.is_contiguous() && rhs.is_contiguous()) {
-        return detail::parallel_reduce_chunks<T>(lhs.size(), std::size_t{ 1 } << 18, T(0),
+        return kernel::parallel_reduce_chunks<T>(lhs.size(), std::size_t{ 1 } << 18, T(0),
             [&](std::size_t begin, std::size_t end) {
-                return detail::dot_unrolled(lhs.data().data() + begin, rhs.data().data() + begin, end - begin);
+                return kernel::dot_unrolled(lhs.data().data() + begin, rhs.data().data() + begin, end - begin);
             });
     }
     T result = T(0);
@@ -291,4 +290,4 @@ Mat<typename A::value_type> cumprod(const A& input) {
 }
 } // namespace np::compat
 
-#endif // NP_COMPAT_VIEW_ALGORITHMS_HPP
+

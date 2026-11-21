@@ -1,6 +1,4 @@
-#include <np/mat_view.hpp>
-#include <np/compat/view_algorithms.hpp>
-#include <np/compat/math.hpp>
+import np;
 
 #include <utils/aver.hpp>
 #include <utils/console.hpp>

@@ -1,5 +1,4 @@
-#include <np/matrix.hpp>
-#include <np/linalg.hpp>
+import np;
 
 #include <utils/aver.hpp>
 #include <utils/console.hpp>
@@ -40,8 +39,14 @@ void test_simd_backend() {
 #else
     utils::console("  compiler predefined macro: none (scalar fallback)\n").wait();
 #endif
-    constexpr std::size_t double_width = np::detail::simd_traits<double>::vec_size;
-    constexpr std::size_t float_width = np::detail::simd_traits<float>::vec_size;
+    constexpr std::size_t double_width = np::simd_width_double;
+    constexpr std::size_t float_width = np::simd_width_float;
+    static_assert(np::SimdTraits<double>::vec_size >= 4, "public np::SimdTraits<double> must be AVX2 width");
+    static_assert(np::SimdTraits<float>::vec_size >= 8, "public np::SimdTraits<float> must be AVX2 width");
+    static_assert(sizeof(np::MatElementwiseKernel) > 0, "public MatElementwiseKernel must be visible");
+    static_assert(sizeof(np::MatmulTuning) > 0 && sizeof(np::TransposeTuning) > 0 &&
+        sizeof(np::DotTuning) > 0 && sizeof(np::MatmulWorkspace<double>) > 0,
+        "public kernel tuning/workspace types must be visible");
     utils::console("  simd_traits<double>::vec_size = {}\n", double_width).wait();
     utils::console("  simd_traits<float>::vec_size  = {}\n", float_width).wait();
     aver::verify(double_width >= 4, "double SIMD width must be at least AVX2 (4 lanes)");
@@ -308,7 +313,8 @@ void test_broadcast_and_indexing() {
     auto gathered = grid.flatten().gather({ 5, 1, 11 });
     aver::verify(gathered.size() == 3 && gathered[0] == 5.0 && gathered[2] == 11.0, "gather");
 
-    auto mask = (grid > 5.0) & (grid != 9.0);
+    auto mask = np::compat::logical_and(np::compat::greater(grid, 5.0), np::compat::not_equal(grid, 9.0));
+    aver::verify((grid > 5.0)[0] == false && (grid > 5.0)[6] == true, "exported Mat comparison operator");
     auto filtered = grid.boolean_mask(mask);
     aver::verify(filtered.size() == 5 && filtered[0] == 6.0, "boolean mask");
     auto coordinates = ndarray::where(mask);
@@ -401,13 +407,11 @@ void test_extended_matrix_api() {
     aver::verify(csr_product.nnz == 2 && csr_product.values[0] == 1.0 && csr_product.values[1] == 4.0,
         "csr_matmul");
 
-    // Detail kernels used directly by CMA-ES and matmul.
-    std::vector<double> lhs = { 1.0, 2.0, 3.0, 4.0 };
-    std::vector<double> rhs = { 4.0, 3.0, 2.0, 1.0 };
-    aver::verify(np::detail::dot_unrolled(lhs.data(), rhs.data(), lhs.size()) == 20.0, "dot_unrolled");
-    std::vector<double> sum(lhs.size(), 0.0);
-    np::detail::dense_add(lhs.data(), rhs.data(), sum.data(), lhs.size());
-    aver::verify(sum[0] == 5.0 && sum[3] == 5.0, "dense_add");
+    np::Mat<double> lhs = { 1.0, 2.0, 3.0, 4.0 };
+    np::Mat<double> rhs = { 4.0, 3.0, 2.0, 1.0 };
+    aver::verify(lhs.dot(rhs) == 20.0, "Mat::dot public kernel");
+    const np::Mat<double> sum = np::compat::add(lhs, rhs);
+    aver::verify(sum[0] == 5.0 && sum[3] == 5.0, "Mat operator+ public kernel");
 }
 
 void test_performance_smoke() {

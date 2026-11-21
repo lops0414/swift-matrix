@@ -1,5 +1,4 @@
-#include <np/compat/math.hpp>
-#include <np/compat/reductions.hpp>
+import np;
 
 #include <utils/aver.hpp>
 #include <utils/console.hpp>

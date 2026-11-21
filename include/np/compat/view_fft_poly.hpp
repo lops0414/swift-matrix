@@ -5,15 +5,13 @@
 // FFT / polynomial entry points for MatView inputs. These materialize because
 // the current result/coefficient types own their storage.
 #include <np/mat_view.hpp>
+#endif
 #include <np/compat/fft.hpp>
 #include <np/compat/polynomial.hpp>
 #include <np/compat/random_extra.hpp>
 
-#include <cstddef>
-#include <utility>
-#include <vector>
 
-namespace np::compat {
+export namespace np::compat {
 
 template <NumericType T>
 Mat<Complex> fft(const MatView<T>& input, int n = -1, int axis = -1) { return fft(input.to_owned(), n, axis); }
@@ -73,4 +71,4 @@ void shuffle(MatView<T>& view) {
 
 } // namespace np::compat
 
-#endif // NP_COMPAT_VIEW_FFT_POLY_HPP
+

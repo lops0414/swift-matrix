@@ -6,15 +6,9 @@
 // operand, no ellipsis). Contraction is a direct label-space loop; correctness
 // first, with a future path for pairwise contraction optimization.
 #include <np/matrix.hpp>
+#endif
 
-#include <cctype>
-#include <cstddef>
-#include <map>
-#include <stdexcept>
-#include <string>
-#include <vector>
-
-namespace np::compat {
+export namespace np::compat {
 
 using np::Mat;
 
@@ -133,4 +127,4 @@ Mat<T> einsum(const std::string& equation, const Mat<T>& first, const Mat<T>& se
 
 } // namespace np::compat
 
-#endif // NP_COMPAT_EINSUM_HPP
+

@@ -8,48 +8,40 @@
 // an ADL-visible name, so unqualified calls such as max_coeff(v) or matmul(a,b)
 // resolve to the np implementation.
 #include <np/matrix.hpp>
+#endif
 #include <np/linalg.hpp>
-
-#include <algorithm>
-#include <cassert>
-#include <cmath>
-#include <cstddef>
-#include <initializer_list>
-#include <limits>
-#include <numeric>
-#include <vector>
 
 namespace libcmaes {
 
-using dVec = np::Mat<double>;
-using dMat = np::Mat<double>;
-using eoMatrix = np::Mat<double>;
+export using dVec = np::Mat<double>;
+export using dMat = np::Mat<double>;
+export using eoMatrix = np::Mat<double>;
 
-inline dMat empty_mat() { return dMat(); }
+export inline dMat empty_mat() { return dMat(); }
 
-inline int rows(const dMat& value) {
+export inline int rows(const dMat& value) {
     return static_cast<int>(value.shape.empty() ? 0 : value.shape[0]);
 }
-inline int cols(const dMat& value) {
+export inline int cols(const dMat& value) {
     return value.ndim() < 2 ? 1 : static_cast<int>(value.shape[1]);
 }
-inline int size(const dMat& value) { return static_cast<int>(value.size()); }
+export inline int size(const dMat& value) { return static_cast<int>(value.size()); }
 
-inline double& mat_at(dMat& value, int row, int col) {
+export inline double& mat_at(dMat& value, int row, int col) {
     return value.dense_data[static_cast<std::size_t>(row) * value.shape[1] + static_cast<std::size_t>(col)];
 }
-inline double mat_at(const dMat& value, int row, int col) {
+export inline double mat_at(const dMat& value, int row, int col) {
     return value.dense_data[static_cast<std::size_t>(row) * value.shape[1] + static_cast<std::size_t>(col)];
 }
 
 // Factories taking only integers cannot rely on ADL, so they stay here.
-inline dVec zero_vec(int n) { return np::zero_vec(static_cast<std::size_t>(n)); }
-inline dVec constant_vec(int n, double value) { return np::constant_vec(static_cast<std::size_t>(n), value); }
-inline dMat zero_mat(int r, int c) { return np::zero_mat(static_cast<std::size_t>(r), static_cast<std::size_t>(c)); }
-inline dMat constant_mat(int r, int c, double value) {
+export inline dVec zero_vec(int n) { return np::zero_vec(static_cast<std::size_t>(n)); }
+export inline dVec constant_vec(int n, double value) { return np::constant_vec(static_cast<std::size_t>(n), value); }
+export inline dMat zero_mat(int r, int c) { return np::zero_mat(static_cast<std::size_t>(r), static_cast<std::size_t>(c)); }
+export inline dMat constant_mat(int r, int c, double value) {
     return np::constant_mat(static_cast<std::size_t>(r), static_cast<std::size_t>(c), value);
 }
-inline dMat identity_mat(int n) { return np::identity(static_cast<std::size_t>(n)); }
+export inline dMat identity_mat(int n) { return np::identity(static_cast<std::size_t>(n)); }
 
 inline dVec cwise_min(const dVec& lhs, const dVec& rhs) {
     dVec result = lhs;
@@ -100,4 +92,4 @@ inline double sum_coeff(const dVec& value) {
 
 } // namespace libcmaes
 
-#endif // LIBCMAES_EO_MATRIX_HPP
+

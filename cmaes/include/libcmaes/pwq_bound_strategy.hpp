@@ -4,16 +4,13 @@
 
 #include <libcmaes/eo_matrix.hpp>
 
-#include <algorithm>
-#include <cmath>
-#include <set>
-#include <vector>
+#endif
 
 namespace libcmaes {
 
 // Penalty-with-quadratic-bounds transform, ported from libcmaes
 // (itself based on Hansen's boundary_transformation.c).
-class pwqBoundStrategy {
+export class pwqBoundStrategy {
 public:
     pwqBoundStrategy() = default;
 
@@ -160,4 +157,4 @@ private:
 
 } // namespace libcmaes
 
-#endif // LIBCMAES_PWQ_BOUND_STRATEGY_HPP
+

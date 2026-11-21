@@ -3,14 +3,11 @@
 #define NP_COMPAT_EXTRAS6_HPP
 
 #include <np/matrix.hpp>
+#endif
 #include <np/compat/manipulation.hpp>
 
-#include <algorithm>
-#include <cstddef>
-#include <iterator>
-#include <vector>
 
-namespace np::compat {
+export namespace np::compat {
 
 using np::Mat;
 
@@ -55,4 +52,4 @@ Mat<T> unique_axis(const Mat<T>& input, int axis = 0) {
 
 } // namespace np::compat
 
-#endif // NP_COMPAT_EXTRAS6_HPP
+

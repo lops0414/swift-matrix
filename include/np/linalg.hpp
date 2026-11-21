@@ -7,53 +7,47 @@
 // CMA-ES port can be read side by side with reference/cma-es.
 #include <np/matrix.hpp>
 
-#include <algorithm>
-#include <cmath>
-#include <cstddef>
-#include <limits>
-#include <numeric>
-#include <utility>
-#include <vector>
+#endif
 
 namespace np {
 
-using Vec = Mat<double>;
-using Matrix = Mat<double>;
+export using Vec = Mat<double>;
+export using Matrix = Mat<double>;
 
 inline Vec make_vec(std::initializer_list<double> values) {
     return Vec(values);
 }
 
-inline Vec zero_vec(std::size_t n) {
+export inline Vec zero_vec(std::size_t n) {
     return Vec(std::vector<std::size_t>{n}, 0.0);
 }
 
-inline Vec constant_vec(std::size_t n, double value) {
+export inline Vec constant_vec(std::size_t n, double value) {
     return Vec(std::vector<std::size_t>{n}, value);
 }
 
-inline Matrix zero_mat(std::size_t rows, std::size_t cols) {
+export inline Matrix zero_mat(std::size_t rows, std::size_t cols) {
     return Matrix(std::vector<std::size_t>{rows, cols}, 0.0);
 }
 
-inline Matrix constant_mat(std::size_t rows, std::size_t cols, double value) {
+export inline Matrix constant_mat(std::size_t rows, std::size_t cols, double value) {
     return Matrix(std::vector<std::size_t>{rows, cols}, value);
 }
 
-inline Matrix identity(std::size_t n) {
+export inline Matrix identity(std::size_t n) {
     Matrix result = zero_mat(n, n);
     for (std::size_t i = 0; i < n; ++i) result.dense_data[i * n + i] = 1.0;
     return result;
 }
 
-inline Matrix diag_mat(const Vec& diagonal) {
+export inline Matrix diag_mat(const Vec& diagonal) {
     const std::size_t n = diagonal.size();
     Matrix result = zero_mat(n, n);
     for (std::size_t i = 0; i < n; ++i) result.dense_data[i * n + i] = diagonal.dense_data[i];
     return result;
 }
 
-inline Vec diagonal_of(const Matrix& matrix) {
+export inline Vec diagonal_of(const Matrix& matrix) {
     assert(matrix.ndim() == 2 && matrix.shape[0] == matrix.shape[1]);
     const std::size_t n = matrix.shape[0];
     Vec result = zero_vec(n);
@@ -61,7 +55,7 @@ inline Vec diagonal_of(const Matrix& matrix) {
     return result;
 }
 
-inline Matrix outer(const Vec& lhs, const Vec& rhs) {
+export inline Matrix outer(const Vec& lhs, const Vec& rhs) {
     const std::size_t rows = lhs.size();
     const std::size_t cols = rhs.size();
     Matrix result = zero_mat(rows, cols);
@@ -74,7 +68,7 @@ inline Matrix outer(const Vec& lhs, const Vec& rhs) {
 
 inline double dot(const Vec& lhs, const Vec& rhs) {
     assert(lhs.size() == rhs.size());
-    return detail::dot_unrolled(lhs.dense_data.data(), rhs.dense_data.data(), lhs.size());
+    return kernel::dot_unrolled(lhs.dense_data.data(), rhs.dense_data.data(), lhs.size());
 }
 
 inline double squared_norm(const Vec& value) {
@@ -165,7 +159,7 @@ inline Matrix matmul(const Matrix& lhs, const Matrix& rhs) {
     return lhs.matmul(rhs);
 }
 
-inline Vec matvec(const Matrix& lhs, const Vec& rhs) {
+export inline Vec matvec(const Matrix& lhs, const Vec& rhs) {
     assert(lhs.ndim() == 2 && lhs.shape[1] == rhs.size());
     Vec result = zero_vec(lhs.shape[0]);
     for (std::size_t row = 0; row < lhs.shape[0]; ++row) {
@@ -184,14 +178,14 @@ inline void remove_element(Vec& value, int index) {
     value.shape = { value.dense_data.size() };
 }
 
-struct SymmetricEigen {
+export struct SymmetricEigen {
     Vec values;
     Matrix vectors;
 };
 
 // Cyclic Jacobi eigendecomposition for real symmetric matrices. Eigenvalues are
 // returned in ascending order and eigenvectors are the matching columns.
-inline SymmetricEigen symmetric_eigen(const Matrix& input, double tolerance = 1e-14, std::size_t max_sweeps = 100) {
+export inline SymmetricEigen symmetric_eigen(const Matrix& input, double tolerance = 1e-14, std::size_t max_sweeps = 100) {
     assert(input.ndim() == 2 && input.shape[0] == input.shape[1]);
     const std::size_t n = input.shape[0];
     Matrix a = input;
@@ -262,7 +256,7 @@ inline SymmetricEigen symmetric_eigen(const Matrix& input, double tolerance = 1e
     return result;
 }
 
-inline Matrix inverse_sqrt_symmetric(const Matrix& matrix, double epsilon = 1e-15) {
+export inline Matrix inverse_sqrt_symmetric(const Matrix& matrix, double epsilon = 1e-15) {
     const SymmetricEigen eigen = symmetric_eigen(matrix);
     const std::size_t n = eigen.values.size();
     Matrix result = zero_mat(n, n);
@@ -280,7 +274,7 @@ inline Matrix inverse_sqrt_symmetric(const Matrix& matrix, double epsilon = 1e-1
     return result;
 }
 
-inline Matrix sqrt_symmetric(const Matrix& matrix, double epsilon = 1e-15) {
+export inline Matrix sqrt_symmetric(const Matrix& matrix, double epsilon = 1e-15) {
     const SymmetricEigen eigen = symmetric_eigen(matrix);
     const std::size_t n = eigen.values.size();
     Matrix result = zero_mat(n, n);
@@ -313,4 +307,4 @@ inline Matrix normalize_columns(const Matrix& matrix) {
 
 } // namespace np
 
-#endif // NP_LINALG_HPP
+

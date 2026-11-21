@@ -2,52 +2,17 @@
 #ifndef NP_MATRIX_HPP
 #define NP_MATRIX_HPP
 
-#include <iostream>
-#include <vector>
-#include <algorithm>
-#include <numeric>
-#include <cmath>
-#include <cassert>
-#include <concepts>
-#include <random>
-#include <type_traits>
-#include <iomanip>
-#include <array>
-#include <tuple>
-#include <limits>
-#include <string>
-#include <chrono>
-#include <thread>
-#include <future>
-#include <functional>
-#include <utility>
-#include <unordered_map>
-#include <optional>
-#include <variant>
-#include <numbers>
-#include <compare>
-#include <fstream>
-#include <mutex>
-#include <atomic>
-#include <cstdint>
-#include <memory_resource>
-#include <span>
-
 #if defined(__x86_64__) || defined(_M_X64) || defined(__i386) || defined(_M_IX86)
-#include <immintrin.h>
 #endif
 
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
-#include <arm_neon.h>
 #endif
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <windows.h>
 #elif defined(__APPLE__)
-#include <sys/sysctl.h>
 #endif
 
 namespace np {
@@ -68,19 +33,19 @@ namespace np {
         inline void set_matrix_memory_resource(std::pmr::memory_resource* resource) {
             matrix_memory_resource_slot() = resource == nullptr ? std::pmr::get_default_resource() : resource;
         }
-        inline const size_t bandwidth_threads = [] {
+        export inline const size_t bandwidth_threads = [] {
             const size_t hw = std::max<size_t>(std::thread::hardware_concurrency(), 4);
             return std::clamp(hw / 2, size_t(6), size_t(12));
             }();
-        inline const size_t reduction_threads = [] {
+        export inline const size_t reduction_threads = [] {
             const size_t hw = std::max<size_t>(std::thread::hardware_concurrency(), 4);
             return std::clamp((hw * 3) / 4, size_t(10), hw);
             }();
-        inline const size_t dot_threads = [] {
+        export inline const size_t dot_threads = [] {
             const size_t hw = std::max<size_t>(std::thread::hardware_concurrency(), 4);
             return std::clamp((hw * 3) / 4, size_t(8), hw);
             }();
-        inline const size_t matmul_threads = [] {
+        export inline const size_t matmul_threads = [] {
             const size_t hw = std::max<size_t>(std::thread::hardware_concurrency(), 4);
             return std::clamp((hw * 3) / 4, size_t(8), hw);
             }();
@@ -94,9 +59,9 @@ namespace np {
         template<typename T>
         concept NumericType = std::is_arithmetic_v<T> || std::is_same_v<T, Complex>;
 
-        enum class PrecisionMode { FLOAT, DOUBLE, LONG_DOUBLE };
+        export enum class PrecisionMode { FLOAT, DOUBLE, LONG_DOUBLE };
 
-        struct Complex {
+        export struct Complex {
             double real_part = 0.0;
             double imag_part = 0.0;
 
@@ -145,17 +110,17 @@ namespace np {
             constexpr Complex operator-() const { return Complex(-real_part, -imag_part); }
 
             friend constexpr bool operator==(const Complex&, const Complex&) = default;
-            friend constexpr auto operator<=>(const Complex&, const Complex&) = default;
+            friend constexpr auto operator <=>(const Complex&, const Complex&) = default;
         };
 
-        constexpr Complex operator+(Complex lhs, const Complex& rhs) { return lhs += rhs; }
-        constexpr Complex operator-(Complex lhs, const Complex& rhs) { return lhs -= rhs; }
-        constexpr Complex operator*(Complex lhs, const Complex& rhs) { return lhs *= rhs; }
-        constexpr Complex operator/(Complex lhs, const Complex& rhs) { return lhs /= rhs; }
+        export constexpr Complex operator+(Complex lhs, const Complex& rhs) { return lhs += rhs; }
+        export constexpr Complex operator-(Complex lhs, const Complex& rhs) { return lhs -= rhs; }
+        export constexpr Complex operator*(Complex lhs, const Complex& rhs) { return lhs *= rhs; }
+        export constexpr Complex operator/(Complex lhs, const Complex& rhs) { return lhs /= rhs; }
     }
 
-    using types::Complex;
-    using types::PrecisionMode;
+    export using types::Complex;
+    export using types::PrecisionMode;
     using config::bandwidth_threads;
     using config::dot_threads;
     using config::enable_par_execution;
@@ -181,7 +146,7 @@ namespace np {
     using indexing::new_axis;
     using indexing::none;
 
-    namespace detail {
+    export namespace kernel {
         inline size_t parse_cache_size_bytes(const std::string& raw_value) {
             if (raw_value.empty()) return 0;
             size_t numeric = 0;
@@ -657,34 +622,62 @@ namespace np {
         }
     }
 
-    using detail::IndexSpec;
-    using detail::NoInitAllocator;
-    using detail::Slice;
-    using detail::abs_value;
-    using detail::conj_value;
-    using detail::cos_value;
-    using detail::exp_value;
-    using detail::log_value;
-    using detail::pow_value;
-    using detail::real_component;
-    using detail::sin_value;
-    using detail::sqrt_value;
-    using detail::tan_value;
-    using types::NumericType;
+    export using kernel::IndexSpec;
+    export using kernel::NoInitAllocator;
+    export using kernel::Slice;
+    export using kernel::abs_value;
+    export using kernel::conj_value;
+    export using kernel::cos_value;
+    export using kernel::exp_value;
+    export using kernel::log_value;
+    export using kernel::pow_value;
+    export using kernel::real_component;
+    export using kernel::sin_value;
+    export using kernel::sqrt_value;
+    export using kernel::tan_value;
+    export using types::NumericType;
+    export using kernel::abs_value;
+    export using kernel::Slice;
+    export using kernel::IndexSpec;
+    export using kernel::MatmulTuning;
+    export using kernel::TransposeTuning;
+    export using kernel::DotTuning;
+    export using kernel::HardwareInfo;
+    export using kernel::PreparedMatmulRhs;
+    export using kernel::MatmulWorkspace;
+    export using kernel::NoInitAllocator;
+    export using kernel::conj_value;
+    export using kernel::sin_value;
+    export using kernel::cos_value;
+    export using kernel::tan_value;
+    export using kernel::exp_value;
+    export using kernel::log_value;
+    export using kernel::sqrt_value;
+    export using kernel::pow_value;
+    export using kernel::real_component;
+    export using indexing::ellipsis;
+    export using indexing::new_axis;
+    export using indexing::none;
+
+
+
 
     template<NumericType T>
     class Mat;
 
-    namespace detail {
+    export namespace kernel {
 
         inline size_t worker_count() {
             const unsigned hw = std::thread::hardware_concurrency();
             return hw == 0 ? 4 : static_cast<size_t>(hw);
         }
 
+    } // namespace kernel
+
+export {
         // ==================== 4. SIMD 工具与跨平台 Fallback ====================
         template<NumericType T>
-        struct simd_traits {
+        struct SimdTraits {
             using vec_t = T;
             static constexpr size_t vec_size = 1;
 
@@ -703,7 +696,7 @@ namespace np {
 
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
         template<>
-        struct simd_traits<float> {
+        struct SimdTraits<float> {
             using vec_t = float32x4_t;
             static constexpr size_t vec_size = 4;
 
@@ -751,7 +744,7 @@ namespace np {
 
 #if defined(__aarch64__)
         template<>
-        struct simd_traits<double> {
+        struct SimdTraits<double> {
             using vec_t = float64x2_t;
             static constexpr size_t vec_size = 2;
 
@@ -776,7 +769,7 @@ namespace np {
 #endif
 #elif defined(__AVX512F__)
         template<>
-        struct simd_traits<float> {
+        struct SimdTraits<float> {
             using vec_t = __m512;
             static constexpr size_t vec_size = 16;
 
@@ -804,7 +797,7 @@ namespace np {
         };
 
         template<>
-        struct simd_traits<double> {
+        struct SimdTraits<double> {
             using vec_t = __m512d;
             static constexpr size_t vec_size = 8;
 
@@ -832,7 +825,7 @@ namespace np {
         };
 #elif defined(__AVX2__) || defined(__AVX__)
         template<>
-        struct simd_traits<float> {
+        struct SimdTraits<float> {
             using vec_t = __m256;
             static constexpr size_t vec_size = 8;
 
@@ -866,7 +859,7 @@ namespace np {
         };
 
         template<>
-        struct simd_traits<double> {
+        struct SimdTraits<double> {
             using vec_t = __m256d;
             static constexpr size_t vec_size = 4;
 
@@ -900,7 +893,7 @@ namespace np {
         };
 #elif defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
         template<>
-        struct simd_traits<float> {
+        struct SimdTraits<float> {
             using vec_t = __m128;
             static constexpr size_t vec_size = 4;
 
@@ -926,7 +919,7 @@ namespace np {
         };
 
         template<>
-        struct simd_traits<double> {
+        struct SimdTraits<double> {
             using vec_t = __m128d;
             static constexpr size_t vec_size = 2;
 
@@ -952,10 +945,13 @@ namespace np {
         };
 #endif
 
+}
+
+export namespace kernel {
         template<NumericType T, typename VecOp, typename ScalarOp>
         void dense_binary_apply(const T* lhs, const T* rhs, T* out, size_t n, VecOp vec_op, ScalarOp scalar_op) {
             parallel_for_chunks(n, 1 << 18, [&](size_t begin, size_t end) {
-                using traits = simd_traits<T>;
+                using traits = SimdTraits<T>;
                 size_t i = begin;
                 if constexpr (traits::vec_size > 1) {
                     constexpr size_t width = traits::vec_size;
@@ -973,7 +969,7 @@ namespace np {
         template<NumericType T, typename VecOp, typename ScalarOp>
         void dense_scalar_apply_inplace(T* data, T scalar, size_t n, VecOp vec_op, ScalarOp scalar_op) {
             parallel_for_chunks(n, 1 << 18, [&](size_t begin, size_t end) {
-                using traits = simd_traits<T>;
+                using traits = SimdTraits<T>;
                 size_t i = begin;
                 if constexpr (traits::vec_size > 1) {
                     constexpr size_t width = traits::vec_size;
@@ -991,35 +987,35 @@ namespace np {
         template<NumericType T>
         void dense_add_scalar_inplace(T* data, T scalar, size_t n) {
             dense_scalar_apply_inplace(data, scalar, n,
-                [](auto lhs_vec, auto rhs_vec) { return simd_traits<T>::add(lhs_vec, rhs_vec); },
+                [](auto lhs_vec, auto rhs_vec) { return SimdTraits<T>::add(lhs_vec, rhs_vec); },
                 [](const T& lhs, const T& rhs) { return lhs + rhs; });
         }
 
         template<NumericType T>
         void dense_sub_scalar_inplace(T* data, T scalar, size_t n) {
             dense_scalar_apply_inplace(data, scalar, n,
-                [](auto lhs_vec, auto rhs_vec) { return simd_traits<T>::sub(lhs_vec, rhs_vec); },
+                [](auto lhs_vec, auto rhs_vec) { return SimdTraits<T>::sub(lhs_vec, rhs_vec); },
                 [](const T& lhs, const T& rhs) { return lhs - rhs; });
         }
 
         template<NumericType T>
         void dense_mul_scalar_inplace(T* data, T scalar, size_t n) {
             dense_scalar_apply_inplace(data, scalar, n,
-                [](auto lhs_vec, auto rhs_vec) { return simd_traits<T>::mul(lhs_vec, rhs_vec); },
+                [](auto lhs_vec, auto rhs_vec) { return SimdTraits<T>::mul(lhs_vec, rhs_vec); },
                 [](const T& lhs, const T& rhs) { return lhs * rhs; });
         }
 
         template<NumericType T>
         void dense_div_scalar_inplace(T* data, T scalar, size_t n) {
             dense_scalar_apply_inplace(data, scalar, n,
-                [](auto lhs_vec, auto rhs_vec) { return simd_traits<T>::div(lhs_vec, rhs_vec); },
+                [](auto lhs_vec, auto rhs_vec) { return SimdTraits<T>::div(lhs_vec, rhs_vec); },
                 [](const T& lhs, const T& rhs) { return lhs / rhs; });
         }
 
         template<NumericType T, typename VecOp, typename ScalarOp>
         void dense_scalar_apply_out(const T* src, T scalar, T* out, size_t n, VecOp vec_op, ScalarOp scalar_op, bool scalar_left = false) {
             parallel_for_chunks(n, 1 << 18, [&](size_t begin, size_t end) {
-                using traits = simd_traits<T>;
+                using traits = SimdTraits<T>;
                 size_t i = begin;
                 if constexpr (traits::vec_size > 1) {
                     constexpr size_t width = traits::vec_size;
@@ -1037,37 +1033,37 @@ namespace np {
 
         template<NumericType T> void dense_add_scalar(const T* src, T scalar, T* out, size_t n) {
             dense_scalar_apply_out(src, scalar, out, n,
-                [](auto lhs_vec, auto rhs_vec) { return simd_traits<T>::add(lhs_vec, rhs_vec); },
+                [](auto lhs_vec, auto rhs_vec) { return SimdTraits<T>::add(lhs_vec, rhs_vec); },
                 [](const T& lhs, const T& rhs) { return lhs + rhs; });
         }
 
         template<NumericType T> void dense_sub_scalar(const T* src, T scalar, T* out, size_t n) {
             dense_scalar_apply_out(src, scalar, out, n,
-                [](auto lhs_vec, auto rhs_vec) { return simd_traits<T>::sub(lhs_vec, rhs_vec); },
+                [](auto lhs_vec, auto rhs_vec) { return SimdTraits<T>::sub(lhs_vec, rhs_vec); },
                 [](const T& lhs, const T& rhs) { return lhs - rhs; });
         }
 
         template<NumericType T> void dense_mul_scalar(const T* src, T scalar, T* out, size_t n) {
             dense_scalar_apply_out(src, scalar, out, n,
-                [](auto lhs_vec, auto rhs_vec) { return simd_traits<T>::mul(lhs_vec, rhs_vec); },
+                [](auto lhs_vec, auto rhs_vec) { return SimdTraits<T>::mul(lhs_vec, rhs_vec); },
                 [](const T& lhs, const T& rhs) { return lhs * rhs; });
         }
 
         template<NumericType T> void dense_div_scalar(const T* src, T scalar, T* out, size_t n) {
             dense_scalar_apply_out(src, scalar, out, n,
-                [](auto lhs_vec, auto rhs_vec) { return simd_traits<T>::div(lhs_vec, rhs_vec); },
+                [](auto lhs_vec, auto rhs_vec) { return SimdTraits<T>::div(lhs_vec, rhs_vec); },
                 [](const T& lhs, const T& rhs) { return lhs / rhs; });
         }
 
         template<NumericType T> void dense_left_sub_scalar(const T* src, T scalar, T* out, size_t n) {
             dense_scalar_apply_out(src, scalar, out, n,
-                [](auto lhs_vec, auto rhs_vec) { return simd_traits<T>::sub(lhs_vec, rhs_vec); },
+                [](auto lhs_vec, auto rhs_vec) { return SimdTraits<T>::sub(lhs_vec, rhs_vec); },
                 [](const T& lhs, const T& rhs) { return lhs - rhs; }, true);
         }
 
         template<NumericType T> void dense_left_div_scalar(const T* src, T scalar, T* out, size_t n) {
             dense_scalar_apply_out(src, scalar, out, n,
-                [](auto lhs_vec, auto rhs_vec) { return simd_traits<T>::div(lhs_vec, rhs_vec); },
+                [](auto lhs_vec, auto rhs_vec) { return SimdTraits<T>::div(lhs_vec, rhs_vec); },
                 [](const T& lhs, const T& rhs) { return lhs / rhs; }, true);
         }
 
@@ -1131,7 +1127,7 @@ namespace np {
 
         template<typename T>
         inline T dot_unrolled(const T* lhs, const T* rhs, size_t n) {
-            using traits = simd_traits<T>;
+            using traits = SimdTraits<T>;
             if constexpr (traits::vec_size > 1) {
                 constexpr size_t width = traits::vec_size;
                 using vec_t = typename traits::vec_t;
@@ -1189,28 +1185,28 @@ namespace np {
         template<typename T>
         void dense_add(const T* lhs, const T* rhs, T* out, size_t n) {
             dense_binary_apply(lhs, rhs, out, n,
-                [](auto lhs_vec, auto rhs_vec) { return simd_traits<T>::add(lhs_vec, rhs_vec); },
+                [](auto lhs_vec, auto rhs_vec) { return SimdTraits<T>::add(lhs_vec, rhs_vec); },
                 [](const T& lhs_value, const T& rhs_value) { return lhs_value + rhs_value; });
         }
 
         template<typename T>
         void dense_sub(const T* lhs, const T* rhs, T* out, size_t n) {
             dense_binary_apply(lhs, rhs, out, n,
-                [](auto lhs_vec, auto rhs_vec) { return simd_traits<T>::sub(lhs_vec, rhs_vec); },
+                [](auto lhs_vec, auto rhs_vec) { return SimdTraits<T>::sub(lhs_vec, rhs_vec); },
                 [](const T& lhs_value, const T& rhs_value) { return lhs_value - rhs_value; });
         }
 
         template<typename T>
         void dense_mul(const T* lhs, const T* rhs, T* out, size_t n) {
             dense_binary_apply(lhs, rhs, out, n,
-                [](auto lhs_vec, auto rhs_vec) { return simd_traits<T>::mul(lhs_vec, rhs_vec); },
+                [](auto lhs_vec, auto rhs_vec) { return SimdTraits<T>::mul(lhs_vec, rhs_vec); },
                 [](const T& lhs_value, const T& rhs_value) { return lhs_value * rhs_value; });
         }
 
         template<typename T>
         void dense_div(const T* lhs, const T* rhs, T* out, size_t n) {
             dense_binary_apply(lhs, rhs, out, n,
-                [](auto lhs_vec, auto rhs_vec) { return simd_traits<T>::div(lhs_vec, rhs_vec); },
+                [](auto lhs_vec, auto rhs_vec) { return SimdTraits<T>::div(lhs_vec, rhs_vec); },
                 [](const T& lhs_value, const T& rhs_value) { return lhs_value / rhs_value; });
         }
 
@@ -1222,7 +1218,7 @@ namespace np {
         }
 
         template<typename T>
-        void dense_blocked_matmul(const T* a, const T* b_t, T* c, size_t m, size_t n, size_t p, const detail::MatmulTuning& tuning) {
+        void dense_blocked_matmul(const T* a, const T* b_t, T* c, size_t m, size_t n, size_t p, const kernel::MatmulTuning& tuning) {
             std::fill(c, c + m * p, T(0));
             parallel_for_chunks(m, matmul_par_threshold, [&](size_t row_begin, size_t row_end) {
                 for (size_t i0 = row_begin; i0 < row_end; i0 += tuning.block_m) {
@@ -1262,7 +1258,7 @@ namespace np {
         }
 
         template<typename T>
-        void dense_leaf_matmul_square(const T* a, const T* b, T* c, size_t n, const detail::MatmulTuning& tuning, size_t transpose_threads) {
+        void dense_leaf_matmul_square(const T* a, const T* b, T* c, size_t n, const kernel::MatmulTuning& tuning, size_t transpose_threads) {
             auto b_transposed = transpose_dense(b, n, n, transpose_threads);
             dense_blocked_matmul(a, b_transposed.data(), c, n, n, n, tuning);
         }
@@ -1275,7 +1271,7 @@ namespace np {
 
         template<typename T>
         void dense_strassen_square_recursive(const T* a, const T* b, T* c, size_t n,
-            const detail::MatmulTuning& tuning, size_t transpose_threads) {
+            const kernel::MatmulTuning& tuning, size_t transpose_threads) {
             if (n <= strassen_leaf_threshold) {
                 dense_leaf_matmul_square(a, b, c, n, tuning, transpose_threads);
                 return;
@@ -1341,7 +1337,7 @@ namespace np {
 
         template<typename T>
         void dense_strassen_square_padded(const T* a, const T* b, T* c, size_t n,
-            const detail::MatmulTuning& tuning, size_t transpose_threads) {
+            const kernel::MatmulTuning& tuning, size_t transpose_threads) {
             if (n <= strassen_leaf_threshold) {
                 dense_leaf_matmul_square(a, b, c, n, tuning, transpose_threads);
                 return;
@@ -1369,7 +1365,7 @@ namespace np {
 
         template<typename T>
         void dense_matmul_dispatch(const T* a, const T* b, T* c, size_t m, size_t n, size_t p,
-            const detail::MatmulTuning& tuning, size_t transpose_threads) {
+            const kernel::MatmulTuning& tuning, size_t transpose_threads) {
             if constexpr (std::is_floating_point_v<T>) {
                 if (m == n && n == p && m >= strassen_threshold) {
                     dense_strassen_square_padded(a, b, c, m, tuning, transpose_threads);
@@ -1377,7 +1373,7 @@ namespace np {
                 }
             }
 
-            auto& b_transposed = detail::thread_local_dense_buffer<T, 0>(n * p);
+            auto& b_transposed = kernel::thread_local_dense_buffer<T, 0>(n * p);
             transpose_dense_into(b, b_transposed.data(), n, p, transpose_threads);
             dense_blocked_matmul(a, b_transposed.data(), c, m, n, p, tuning);
         }
@@ -1552,20 +1548,20 @@ namespace np {
             BinaryExpr(const Lhs& lhs_value, const Rhs& rhs_value)
                 : lhs(make_expr_storage(lhs_value)),
                 rhs(make_expr_storage(rhs_value)),
-                shape_cache(detail::broadcast_shape(lhs_value.shape_vec(), rhs_value.shape_vec())),
+                shape_cache(kernel::broadcast_shape(lhs_value.shape_vec(), rhs_value.shape_vec())),
                 size_cache(std::accumulate(shape_cache.begin(), shape_cache.end(), size_t(1), std::multiplies<>())),
-                out_strides(detail::compute_strides(shape_cache)),
+                out_strides(kernel::compute_strides(shape_cache)),
                 lhs_shape_cache(lhs_value.shape_vec()),
                 rhs_shape_cache(rhs_value.shape_vec()),
-                lhs_strides(detail::compute_strides(lhs_shape_cache)),
-                rhs_strides(detail::compute_strides(rhs_shape_cache)) {
+                lhs_strides(kernel::compute_strides(lhs_shape_cache)),
+                rhs_strides(kernel::compute_strides(rhs_shape_cache)) {
             }
 
             size_t size() const { return size_cache; }
             const std::vector<size_t>& shape_vec() const { return shape_cache; }
             value_type eval_at(size_t idx) const {
-                const size_t lhs_index = detail::broadcast_offset(idx, shape_cache, out_strides, lhs_shape_cache, lhs_strides);
-                const size_t rhs_index = detail::broadcast_offset(idx, shape_cache, out_strides, rhs_shape_cache, rhs_strides);
+                const size_t lhs_index = kernel::broadcast_offset(idx, shape_cache, out_strides, lhs_shape_cache, lhs_strides);
+                const size_t rhs_index = kernel::broadcast_offset(idx, shape_cache, out_strides, rhs_shape_cache, rhs_strides);
                 return Op::template apply<value_type>(access_expr_storage(lhs).eval_at(lhs_index), access_expr_storage(rhs).eval_at(rhs_index));
             }
             value_type operator[](size_t idx) const { return eval_at(idx); }
@@ -1649,20 +1645,20 @@ namespace np {
             BoolBinaryExpr(const Lhs& lhs_value, const Rhs& rhs_value)
                 : lhs(make_expr_storage(lhs_value)),
                 rhs(make_expr_storage(rhs_value)),
-                shape_cache(detail::broadcast_shape(lhs_value.shape_vec(), rhs_value.shape_vec())),
+                shape_cache(kernel::broadcast_shape(lhs_value.shape_vec(), rhs_value.shape_vec())),
                 size_cache(std::accumulate(shape_cache.begin(), shape_cache.end(), size_t(1), std::multiplies<>())),
-                out_strides(detail::compute_strides(shape_cache)),
+                out_strides(kernel::compute_strides(shape_cache)),
                 lhs_shape_cache(lhs_value.shape_vec()),
                 rhs_shape_cache(rhs_value.shape_vec()),
-                lhs_strides(detail::compute_strides(lhs_shape_cache)),
-                rhs_strides(detail::compute_strides(rhs_shape_cache)) {
+                lhs_strides(kernel::compute_strides(lhs_shape_cache)),
+                rhs_strides(kernel::compute_strides(rhs_shape_cache)) {
             }
 
             size_t size() const { return size_cache; }
             const std::vector<size_t>& shape_vec() const { return shape_cache; }
             bool eval_at(size_t idx) const {
-                const size_t lhs_index = detail::broadcast_offset(idx, shape_cache, out_strides, lhs_shape_cache, lhs_strides);
-                const size_t rhs_index = detail::broadcast_offset(idx, shape_cache, out_strides, rhs_shape_cache, rhs_strides);
+                const size_t lhs_index = kernel::broadcast_offset(idx, shape_cache, out_strides, lhs_shape_cache, lhs_strides);
+                const size_t rhs_index = kernel::broadcast_offset(idx, shape_cache, out_strides, rhs_shape_cache, rhs_strides);
                 return Op::apply(access_expr_storage(lhs).eval_at(lhs_index), access_expr_storage(rhs).eval_at(rhs_index));
             }
             bool operator[](size_t idx) const { return eval_at(idx); }
@@ -1768,66 +1764,50 @@ namespace np {
                 }
             }
         };
-        inline RNG global_rng;
+        inline RNG& global_rng() { static RNG generator; return generator; }
 
-    } // namespace detail
+    } // namespace kernel
 
-    using detail::AddOp;
-    using detail::BinaryExpr;
-    using detail::BoolBinaryExpr;
-    using detail::BoolLeftScalarExpr;
-    using detail::BoolScalarExpr;
-    using detail::BoolUnaryExpr;
-    using detail::CompareKind;
-    using detail::CompareOp;
-    using detail::DivOp;
-    using detail::ExprStorage;
-    using detail::LazyArrayExpr;
-    using detail::LeftScalarExpr;
-    using detail::LogicalAndOp;
-    using detail::LogicalNotOp;
-    using detail::LogicalOrOp;
-    using detail::LogicalXorOp;
-    using detail::MulOp;
-    using detail::ScalarExpr;
-    using detail::SubOp;
-    using detail::access_expr_storage;
-    using detail::_isinf;
-    using detail::_isnan;
-    using detail::dense_add;
-    using detail::dense_add_scalar;
-    using detail::dense_add_scalar_inplace;
-    using detail::dense_blocked_matmul;
-    using detail::dense_div;
-    using detail::dense_div_scalar;
-    using detail::dense_div_scalar_inplace;
-    using detail::dense_expr_kernel;
-    using detail::dense_left_div_scalar;
-    using detail::dense_left_sub_scalar;
-    using detail::dense_matmul_dispatch;
-    using detail::dense_mul;
-    using detail::dense_mul_scalar;
-    using detail::dense_mul_scalar_inplace;
-    using detail::dense_scalar_apply;
-    using detail::dense_sub;
-    using detail::dense_sub_scalar;
-    using detail::dense_sub_scalar_inplace;
-    using detail::dense_expr_ptr_or_null;
-    using detail::dot_unrolled;
-    using detail::global_rng;
-    using detail::is_mat;
-    using detail::is_mat_v;
-    using detail::is_overflow;
-    using detail::make_expr_storage;
-    using detail::parallel_for_chunks;
-    using detail::parallel_reduce_chunks;
-    using detail::simd_traits;
-    using detail::transpose_dense;
-    using detail::transpose_dense_into;
-    using detail::worker_count;
+    export using kernel::AddOp;
+    export using kernel::BinaryExpr;
+    export using kernel::BoolBinaryExpr;
+    export using kernel::BoolLeftScalarExpr;
+    export using kernel::BoolScalarExpr;
+    export using kernel::BoolUnaryExpr;
+    export using kernel::CompareKind;
+    export using kernel::CompareOp;
+    export using kernel::DivOp;
+    export using kernel::ExprStorage;
+    export using kernel::LazyArrayExpr;
+    export using kernel::LeftScalarExpr;
+    export using kernel::LogicalAndOp;
+    export using kernel::LogicalNotOp;
+    export using kernel::LogicalOrOp;
+    export using kernel::LogicalXorOp;
+    export using kernel::MulOp;
+    export using kernel::ScalarExpr;
+    export using kernel::SubOp;
+    export using kernel::access_expr_storage;
+    export using kernel::_isinf;
+    export using kernel::_isnan;
+    export using kernel::dense_blocked_matmul;
+    export using kernel::dense_expr_kernel;
+    export using kernel::dense_matmul_dispatch;
+    export using kernel::dense_expr_ptr_or_null;
+    export using kernel::dot_unrolled;
+    export using kernel::global_rng;
+    export using kernel::is_mat;
+    export using kernel::is_mat_v;
+    export using kernel::is_overflow;
+    export using kernel::make_expr_storage;
+    export using kernel::parallel_for_chunks;
+    export using kernel::parallel_reduce_chunks;
+    export using kernel::transpose_dense;
+    export using kernel::transpose_dense_into;
+    export using kernel::worker_count;
 
     // ==================== 2. CSR 稀疏矩阵 ====================
-    template<NumericType T>
+    export template<NumericType T>
     struct CSRMatrix {
         size_t rows = 0, cols = 0, nnz = 0;
         std::vector<size_t> row_ptr, col_idx;
@@ -1863,7 +1843,7 @@ namespace np {
         }
     };
 
-    template<NumericType T>
+    export template<NumericType T>
     CSRMatrix<T> csr_matmul(const CSRMatrix<T>& A, const CSRMatrix<T>& B) {
         assert(A.cols == B.rows);
         CSRMatrix<T> C(A.rows, B.cols);
@@ -1902,7 +1882,91 @@ namespace np {
     }
 
     // ==================== 3. 核心：Mat 矩阵类 ====================
-    template<NumericType T>
+    export inline constexpr std::size_t simd_width_double = SimdTraits<double>::vec_size;
+    export inline constexpr std::size_t simd_width_float = SimdTraits<float>::vec_size;
+
+    export struct MatElementwiseKernel {
+        template <NumericType T, class VecOp, class ScalarOp>
+        static void apply(const T* lhs, const T* rhs, T* out, size_t n, VecOp vec_op, ScalarOp scalar_op) {
+            using traits = SimdTraits<T>;
+            size_t i = 0;
+            if constexpr (traits::vec_size > 1) {
+                const size_t vector_end = (n / traits::vec_size) * traits::vec_size;
+                for (; i < vector_end; i += traits::vec_size) {
+                    traits::storeu(out + i, vec_op(traits::loadu(lhs + i), traits::loadu(rhs + i)));
+                }
+            }
+            for (; i < n; ++i) out[i] = scalar_op(lhs[i], rhs[i]);
+        }
+        template <NumericType T>
+        static void add(const T* lhs, const T* rhs, T* out, size_t n) {
+            apply(lhs, rhs, out, n,
+                [](auto a, auto b) { return SimdTraits<T>::add(a, b); },
+                [](const T& a, const T& b) { return a + b; });
+        }
+        template <NumericType T>
+        static void sub(const T* lhs, const T* rhs, T* out, size_t n) {
+            apply(lhs, rhs, out, n,
+                [](auto a, auto b) { return SimdTraits<T>::sub(a, b); },
+                [](const T& a, const T& b) { return a - b; });
+        }
+        template <NumericType T>
+        static void mul(const T* lhs, const T* rhs, T* out, size_t n) {
+            apply(lhs, rhs, out, n,
+                [](auto a, auto b) { return SimdTraits<T>::mul(a, b); },
+                [](const T& a, const T& b) { return a * b; });
+        }
+        template <NumericType T>
+        static void div(const T* lhs, const T* rhs, T* out, size_t n) {
+            apply(lhs, rhs, out, n,
+                [](auto a, auto b) { return SimdTraits<T>::div(a, b); },
+                [](const T& a, const T& b) { return a / b; });
+        }
+        template <NumericType T>
+        static void add_scalar(const T* s, T v, T* o, size_t n) { for (size_t i=0;i<n;++i) o[i]=s[i]+v; }
+        template <NumericType T>
+        static void sub_scalar(const T* s, T v, T* o, size_t n) { for (size_t i=0;i<n;++i) o[i]=s[i]-v; }
+        template <NumericType T>
+        static void mul_scalar(const T* s, T v, T* o, size_t n) { for (size_t i=0;i<n;++i) o[i]=s[i]*v; }
+        template <NumericType T>
+        static void div_scalar(const T* s, T v, T* o, size_t n) { for (size_t i=0;i<n;++i) o[i]=s[i]/v; }
+        template <NumericType T>
+        static void left_sub_scalar(T v, const T* s, T* o, size_t n) { for (size_t i=0;i<n;++i) o[i]=v-s[i]; }
+        template <NumericType T>
+        static void left_div_scalar(T v, const T* s, T* o, size_t n) { for (size_t i=0;i<n;++i) o[i]=v/s[i]; }
+        template <NumericType T>
+        static void add_scalar_inplace(T* d, T v, size_t n) { for (size_t i=0;i<n;++i) d[i]+=v; }
+        template <NumericType T>
+        static void sub_scalar_inplace(T* d, T v, size_t n) { for (size_t i=0;i<n;++i) d[i]-=v; }
+        template <NumericType T>
+        static void mul_scalar_inplace(T* d, T v, size_t n) { for (size_t i=0;i<n;++i) d[i]*=v; }
+        template <NumericType T>
+        static void div_scalar_inplace(T* d, T v, size_t n) { for (size_t i=0;i<n;++i) d[i]/=v; }
+        template <NumericType T, class Op>
+        static void scalar_apply(const T* s, T* o, size_t n, Op op) { for (size_t i=0;i<n;++i) o[i]=op(s[i]); }
+    };
+
+export template <NumericType T>
+void dense_add(const T* lhs, const T* rhs, T* out, size_t n) { MatElementwiseKernel::add(lhs, rhs, out, n); }
+export template <NumericType T>
+void dense_sub(const T* lhs, const T* rhs, T* out, size_t n) { MatElementwiseKernel::sub(lhs, rhs, out, n); }
+export template <NumericType T>
+void dense_mul(const T* lhs, const T* rhs, T* out, size_t n) { MatElementwiseKernel::mul(lhs, rhs, out, n); }
+export template <NumericType T>
+void dense_div(const T* lhs, const T* rhs, T* out, size_t n) { MatElementwiseKernel::div(lhs, rhs, out, n); }
+export template <NumericType T> void dense_add_scalar(const T* s, T v, T* o, size_t n) { MatElementwiseKernel::add_scalar(s,v,o,n); }
+export template <NumericType T> void dense_sub_scalar(const T* s, T v, T* o, size_t n) { MatElementwiseKernel::sub_scalar(s,v,o,n); }
+export template <NumericType T> void dense_mul_scalar(const T* s, T v, T* o, size_t n) { MatElementwiseKernel::mul_scalar(s,v,o,n); }
+export template <NumericType T> void dense_div_scalar(const T* s, T v, T* o, size_t n) { MatElementwiseKernel::div_scalar(s,v,o,n); }
+export template <NumericType T> void dense_left_sub_scalar(T v, const T* s, T* o, size_t n) { MatElementwiseKernel::left_sub_scalar(v,s,o,n); }
+export template <NumericType T> void dense_left_div_scalar(T v, const T* s, T* o, size_t n) { MatElementwiseKernel::left_div_scalar(v,s,o,n); }
+export template <NumericType T> void dense_add_scalar_inplace(T* d, T v, size_t n) { MatElementwiseKernel::add_scalar_inplace(d,v,n); }
+export template <NumericType T> void dense_sub_scalar_inplace(T* d, T v, size_t n) { MatElementwiseKernel::sub_scalar_inplace(d,v,n); }
+export template <NumericType T> void dense_mul_scalar_inplace(T* d, T v, size_t n) { MatElementwiseKernel::mul_scalar_inplace(d,v,n); }
+export template <NumericType T> void dense_div_scalar_inplace(T* d, T v, size_t n) { MatElementwiseKernel::div_scalar_inplace(d,v,n); }
+export template <NumericType T, class Op> void dense_scalar_apply(const T* s, T* o, size_t n, Op op) { MatElementwiseKernel::scalar_apply(s,o,n,op); }
+
+    export template<NumericType T>
     class Mat {
     public:
         using value_type = T;
@@ -2029,12 +2093,12 @@ namespace np {
         typename DenseStorage::reference at(const std::vector<size_t>& coords) {
             assert(coords.size() == shape.size());
             if (is_sparse) to_dense();
-            return dense_data[detail::ravel_index(coords, shape)];
+            return dense_data[kernel::ravel_index(coords, shape)];
         }
 
         T at(const std::vector<size_t>& coords) const {
             assert(coords.size() == shape.size());
-            return (*this)[detail::ravel_index(coords, shape)];
+            return (*this)[kernel::ravel_index(coords, shape)];
         }
 
         // --- 取消所有隐式深拷贝的辅助函数 ---
@@ -2062,7 +2126,7 @@ namespace np {
             }
             else {
                 res = Mat<T>::uninitialized(std::array<size_t, 2>{n, m}, precision_mode);
-                const auto tuning = detail::runtime_transpose_tuning<T>();
+                const auto tuning = kernel::runtime_transpose_tuning<T>();
                 transpose_dense_into(dense_data.data(), res.dense_data.data(), m, n, tuning.threads);
             }
             return res;
@@ -2115,7 +2179,7 @@ namespace np {
 
             Mat<T> out = Mat<T>::uninitialized(out_shape, precision_mode);
             for (size_t index = 0; index < out.size(); ++index) {
-                auto coords = detail::unravel_index(index, out_shape);
+                auto coords = kernel::unravel_index(index, out_shape);
                 std::vector<size_t> src_coords(dims, 0);
                 for (size_t axis = 0; axis < dims; ++axis) {
                     src_coords[axis] = static_cast<size_t>(starts[axis] + static_cast<long long>(coords[axis]) * steps[axis]);
@@ -2221,7 +2285,7 @@ namespace np {
 
             Mat<T> out = Mat<T>::uninitialized(out_shape.empty() ? std::vector<size_t>{1} : out_shape, precision_mode);
             for (size_t out_index = 0; out_index < out.size(); ++out_index) {
-                const auto out_coords = detail::unravel_index(out_index, out.shape);
+                const auto out_coords = kernel::unravel_index(out_index, out.shape);
                 std::vector<size_t> src_coords(shape.size(), 0);
                 size_t out_axis = 0;
                 for (const auto& item : resolved) {
@@ -2259,7 +2323,7 @@ namespace np {
             out_shape[axis] = indices.size();
             Mat<T> out = Mat<T>::uninitialized(out_shape, precision_mode);
             for (size_t out_index = 0; out_index < out.size(); ++out_index) {
-                auto coords = detail::unravel_index(out_index, out_shape);
+                auto coords = kernel::unravel_index(out_index, out_shape);
                 assert(indices[coords[axis]] < shape[axis]);
                 coords[axis] = indices[coords[axis]];
                 out.dense_data[out_index] = dense.at(coords);
@@ -2555,9 +2619,9 @@ namespace np {
 
         // ================= 极速并行矩阵乘法 =================
         template<NumericType Target = T>
-        detail::PreparedMatmulRhs<Target> prepare_matmul_rhs() const {
+        kernel::PreparedMatmulRhs<Target> prepare_matmul_rhs() const {
             assert(ndim() == 2);
-            detail::PreparedMatmulRhs<Target> prepared;
+            kernel::PreparedMatmulRhs<Target> prepared;
             prepared.rows = shape[0];
             prepared.cols = shape[1];
 
@@ -2572,7 +2636,7 @@ namespace np {
             }
 
             prepared.transposed_rhs.resize(size());
-            const auto transpose_tuning = detail::runtime_transpose_tuning<Target>();
+            const auto transpose_tuning = kernel::runtime_transpose_tuning<Target>();
             transpose_dense_into(prepared.dense_rhs.data(), prepared.transposed_rhs.data(), prepared.rows, prepared.cols, transpose_tuning.threads);
             return prepared;
         }
@@ -2584,7 +2648,7 @@ namespace np {
             return out;
         }
 
-        Mat<T> matmul(const detail::PreparedMatmulRhs<T>& prepared_rhs) const {
+        Mat<T> matmul(const kernel::PreparedMatmulRhs<T>& prepared_rhs) const {
             Mat<T> out = Mat<T>::uninitialized(std::array<size_t, 2>{shape[0], prepared_rhs.cols}, precision_mode);
             matmul_into(prepared_rhs, out);
             return out;
@@ -2592,11 +2656,11 @@ namespace np {
 
         template<NumericType U>
         void matmul_into(const Mat<U>& rhs, Mat<T>& out) const {
-            detail::MatmulWorkspace<T> workspace;
+            kernel::MatmulWorkspace<T> workspace;
             matmul_into(rhs, out, workspace);
         }
 
-        void matmul_into(const detail::PreparedMatmulRhs<T>& prepared_rhs, Mat<T>& out) const {
+        void matmul_into(const kernel::PreparedMatmulRhs<T>& prepared_rhs, Mat<T>& out) const {
             assert(ndim() == 2 && shape[1] == prepared_rhs.rows);
             const size_t m = shape[0], n = shape[1], p = prepared_rhs.cols;
 
@@ -2615,8 +2679,8 @@ namespace np {
 
             const T* A_ptr = dense_data.data();
             T* C_ptr = out.dense_data.data();
-            const auto tuning = detail::runtime_matmul_tuning<T>();
-            const auto transpose_tuning = detail::runtime_transpose_tuning<T>();
+            const auto tuning = kernel::runtime_matmul_tuning<T>();
+            const auto transpose_tuning = kernel::runtime_transpose_tuning<T>();
             if constexpr (std::is_floating_point_v<T>) {
                 if (m == n && n == p && m >= strassen_threshold) {
                     dense_strassen_square_padded(A_ptr, prepared_rhs.dense_rhs.data(), C_ptr, m, tuning, transpose_tuning.threads);
@@ -2627,7 +2691,7 @@ namespace np {
         }
 
         template<NumericType U>
-        void matmul_into(const Mat<U>& rhs, Mat<T>& out, detail::MatmulWorkspace<T>& workspace) const {
+        void matmul_into(const Mat<U>& rhs, Mat<T>& out, kernel::MatmulWorkspace<T>& workspace) const {
             assert(ndim() == 2 && rhs.ndim() == 2 && shape[1] == rhs.shape[0]);
             size_t m = shape[0], n = shape[1], p = rhs.shape[1];
 
@@ -2649,8 +2713,8 @@ namespace np {
             out.dense_data.resize(m * p);
             const T* A_ptr = vec_a;
             T* C_ptr = out.dense_data.data();
-            const auto tuning = detail::runtime_matmul_tuning<T>();
-            const auto transpose_tuning = detail::runtime_transpose_tuning<T>();
+            const auto tuning = kernel::runtime_matmul_tuning<T>();
+            const auto transpose_tuning = kernel::runtime_transpose_tuning<T>();
 
             if constexpr (std::is_same_v<T, U>) {
                 const bool can_reuse_rhs = !rhs.is_sparse &&
@@ -2710,7 +2774,7 @@ namespace np {
 
             const T* lhs = vec_a;
             const size_t count = size();
-            const auto tuning = detail::runtime_dot_tuning<T>();
+            const auto tuning = kernel::runtime_dot_tuning<T>();
             if constexpr (std::is_same_v<T, U>) {
                 const T* rhs_ptr = reinterpret_cast<const T*>(vec_b);
                 return parallel_reduce_chunks<T>(count, tuning.min_chunk, T(0), [&](size_t begin, size_t end) {
@@ -2946,17 +3010,17 @@ namespace np {
         }
 
         static Mat where(const Mat<bool>& condition, const Mat& x, const Mat& y) {
-            const std::vector<size_t> xy_shape = detail::broadcast_shape(x.shape, y.shape);
-            const std::vector<size_t> out_shape = detail::broadcast_shape(condition.shape, xy_shape);
-            const auto out_strides = detail::compute_strides(out_shape);
-            const auto cond_strides = detail::compute_strides(condition.shape);
-            const auto x_strides = detail::compute_strides(x.shape);
-            const auto y_strides = detail::compute_strides(y.shape);
+            const std::vector<size_t> xy_shape = kernel::broadcast_shape(x.shape, y.shape);
+            const std::vector<size_t> out_shape = kernel::broadcast_shape(condition.shape, xy_shape);
+            const auto out_strides = kernel::compute_strides(out_shape);
+            const auto cond_strides = kernel::compute_strides(condition.shape);
+            const auto x_strides = kernel::compute_strides(x.shape);
+            const auto y_strides = kernel::compute_strides(y.shape);
             Mat out(out_shape);
             for (size_t i = 0; i < out.size(); ++i) {
-                const size_t cond_idx = detail::broadcast_offset(i, out_shape, out_strides, condition.shape, cond_strides);
-                const size_t x_idx = detail::broadcast_offset(i, out_shape, out_strides, x.shape, x_strides);
-                const size_t y_idx = detail::broadcast_offset(i, out_shape, out_strides, y.shape, y_strides);
+                const size_t cond_idx = kernel::broadcast_offset(i, out_shape, out_strides, condition.shape, cond_strides);
+                const size_t x_idx = kernel::broadcast_offset(i, out_shape, out_strides, x.shape, x_strides);
+                const size_t y_idx = kernel::broadcast_offset(i, out_shape, out_strides, y.shape, y_strides);
                 out.dense_data[i] = condition[cond_idx] ? x[x_idx] : y[y_idx];
             }
             return out;
@@ -2966,7 +3030,7 @@ namespace np {
             std::vector<size_t> coords;
             for (size_t i = 0; i < condition.size(); ++i) {
                 if (!condition[i]) continue;
-                const auto unravelled = detail::unravel_index(i, condition.shape);
+                const auto unravelled = kernel::unravel_index(i, condition.shape);
                 coords.insert(coords.end(), unravelled.begin(), unravelled.end());
             }
             Mat<size_t> out(std::vector<size_t>{condition.ndim() == 0 ? 0 : coords.size() / std::max<size_t>(condition.ndim(), 1), condition.ndim()});
@@ -2979,7 +3043,7 @@ namespace np {
             std::vector<size_t> coords;
             for (size_t i = 0; i < condition.size(); ++i) {
                 if (!condition[i]) continue;
-                coords.push_back(detail::unravel_index(i, condition.shape)[axis]);
+                coords.push_back(kernel::unravel_index(i, condition.shape)[axis]);
             }
             Mat<size_t> out(std::vector<size_t>{coords.size()});
             out.dense_data.assign(coords.begin(), coords.end());
@@ -3042,13 +3106,13 @@ namespace np {
         }
 
         template<std::size_t Rank> static Mat rand(const std::array<size_t, Rank>& shape) {
-            Mat<T> res = Mat<T>::uninitialized(shape); for (auto& v : res.dense_data) v = global_rng.rand<T>(); return res;
+            Mat<T> res = Mat<T>::uninitialized(shape); for (auto& v : res.dense_data) v = global_rng().rand<T>(); return res;
         }
         template<std::size_t Rank> static Mat randn(const std::array<size_t, Rank>& shape) {
-            Mat<T> res = Mat<T>::uninitialized(shape); for (auto& v : res.dense_data) v = global_rng.randn<T>(); return res;
+            Mat<T> res = Mat<T>::uninitialized(shape); for (auto& v : res.dense_data) v = global_rng().randn<T>(); return res;
         }
         template<std::size_t Rank, NumericType IntType> static Mat randint(IntType low, IntType high, const std::array<size_t, Rank>& shape) {
-            Mat<T> res = Mat<T>::uninitialized(shape); for (auto& v : res.dense_data) v = static_cast<T>(global_rng.randint<IntType>(low, high)); return res;
+            Mat<T> res = Mat<T>::uninitialized(shape); for (auto& v : res.dense_data) v = static_cast<T>(global_rng().randint<IntType>(low, high)); return res;
         }
 
     private:
@@ -3056,7 +3120,7 @@ namespace np {
         void apply_broadcast_inplace(const Expr& rhs, DenseKernel dense_kernel, BinaryOp op) {
             if (is_sparse) to_dense();
             const auto rhs_shape = rhs.shape_vec();
-            const auto broadcasted = detail::broadcast_shape(shape, rhs_shape);
+            const auto broadcasted = kernel::broadcast_shape(shape, rhs_shape);
             assert(broadcasted == shape);
             if (rhs_shape == shape) {
                 if constexpr (is_mat_v<Expr> && std::is_same_v<typename std::decay_t<Expr>::value_type, T>) {
@@ -3072,11 +3136,11 @@ namespace np {
                     }, bandwidth_threads);
                 return;
             }
-            const auto out_strides = detail::compute_strides(shape);
-            const auto rhs_strides = detail::compute_strides(rhs_shape);
+            const auto out_strides = kernel::compute_strides(shape);
+            const auto rhs_strides = kernel::compute_strides(rhs_shape);
             parallel_for_chunks(size(), 1 << 18, [&](size_t begin, size_t end) {
                 for (size_t i = begin; i < end; ++i) {
-                    const size_t rhs_index = detail::broadcast_offset(i, shape, out_strides, rhs_shape, rhs_strides);
+                    const size_t rhs_index = kernel::broadcast_offset(i, shape, out_strides, rhs_shape, rhs_strides);
                     dense_data[i] = op(dense_data[i], static_cast<T>(rhs.eval_at(rhs_index)));
                 }
                 }, bandwidth_threads);
@@ -3110,18 +3174,16 @@ namespace np {
             }, bandwidth_threads);
     }
 
+    export {
     template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
         requires std::is_same_v<typename Lhs::value_type, typename Rhs::value_type>
     auto operator+(const Lhs& lhs, const Rhs& rhs) { return BinaryExpr<Lhs, Rhs, AddOp>(lhs, rhs); }
-
     template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
         requires std::is_same_v<typename Lhs::value_type, typename Rhs::value_type>
     auto operator-(const Lhs& lhs, const Rhs& rhs) { return BinaryExpr<Lhs, Rhs, SubOp>(lhs, rhs); }
-
     template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
         requires std::is_same_v<typename Lhs::value_type, typename Rhs::value_type>
     auto operator*(const Lhs& lhs, const Rhs& rhs) { return BinaryExpr<Lhs, Rhs, MulOp>(lhs, rhs); }
-
     template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
         requires std::is_same_v<typename Lhs::value_type, typename Rhs::value_type>
     auto operator/(const Lhs& lhs, const Rhs& rhs) { return BinaryExpr<Lhs, Rhs, DivOp>(lhs, rhs); }
@@ -3129,84 +3191,51 @@ namespace np {
     template<LazyArrayExpr Expr, NumericType Scalar>
         requires std::is_convertible_v<Scalar, typename Expr::value_type>
     auto operator+(const Expr& expr, Scalar scalar) { return ScalarExpr<Expr, Scalar, AddOp>(expr, scalar); }
-
     template<LazyArrayExpr Expr, NumericType Scalar>
         requires std::is_convertible_v<Scalar, typename Expr::value_type>
     auto operator-(const Expr& expr, Scalar scalar) { return ScalarExpr<Expr, Scalar, SubOp>(expr, scalar); }
-
     template<LazyArrayExpr Expr, NumericType Scalar>
         requires std::is_convertible_v<Scalar, typename Expr::value_type>
     auto operator*(const Expr& expr, Scalar scalar) { return ScalarExpr<Expr, Scalar, MulOp>(expr, scalar); }
-
     template<LazyArrayExpr Expr, NumericType Scalar>
         requires std::is_convertible_v<Scalar, typename Expr::value_type>
     auto operator/(const Expr& expr, Scalar scalar) { return ScalarExpr<Expr, Scalar, DivOp>(expr, scalar); }
 
-    template<NumericType Scalar, LazyArrayExpr Expr>
-        requires std::is_convertible_v<Scalar, typename Expr::value_type>
-    auto operator+(Scalar scalar, const Expr& expr) { return expr + scalar; }
-
-    template<NumericType Scalar, LazyArrayExpr Expr>
-        requires std::is_convertible_v<Scalar, typename Expr::value_type>
-    auto operator*(Scalar scalar, const Expr& expr) { return expr * scalar; }
-
-    template<NumericType Scalar, LazyArrayExpr Expr>
-        requires std::is_convertible_v<Scalar, typename Expr::value_type>
-    auto operator-(Scalar scalar, const Expr& expr) {
-        return LeftScalarExpr<Expr, Scalar, SubOp>(scalar, expr);
-    }
-
-    template<NumericType Scalar, LazyArrayExpr Expr>
-        requires std::is_convertible_v<Scalar, typename Expr::value_type>
-    auto operator/(Scalar scalar, const Expr& expr) {
-        return LeftScalarExpr<Expr, Scalar, DivOp>(scalar, expr);
-    }
-
-#define DEFINE_COMPARE_OPERATORS(OP_SYMBOL, COMPARE_KIND) \
-    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs> \
-    auto operator OP_SYMBOL(const Lhs& lhs, const Rhs& rhs) { \
-        return BoolBinaryExpr<Lhs, Rhs, CompareOp<CompareKind::COMPARE_KIND>>(lhs, rhs); \
-    } \
-    template<LazyArrayExpr Expr, NumericType Scalar> \
-    auto operator OP_SYMBOL(const Expr& expr, Scalar scalar) { \
-        return BoolScalarExpr<Expr, Scalar, CompareOp<CompareKind::COMPARE_KIND>>(expr, scalar); \
-    } \
-    template<NumericType Scalar, LazyArrayExpr Expr> \
-    auto operator OP_SYMBOL(Scalar scalar, const Expr& expr) { \
-        return BoolLeftScalarExpr<Scalar, Expr, CompareOp<CompareKind::COMPARE_KIND>>(scalar, expr); \
-    }
-
-    DEFINE_COMPARE_OPERATORS(> , greater)
-        DEFINE_COMPARE_OPERATORS(< , less)
-        DEFINE_COMPARE_OPERATORS(>= , greater_equal)
-        DEFINE_COMPARE_OPERATORS(<= , less_equal)
-        DEFINE_COMPARE_OPERATORS(== , equal)
-        DEFINE_COMPARE_OPERATORS(!= , not_equal)
-
-#undef DEFINE_COMPARE_OPERATORS
-
-        template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
-        requires std::same_as<typename Lhs::value_type, bool>&& std::same_as<typename Rhs::value_type, bool>
-    auto operator&(const Lhs& lhs, const Rhs& rhs) { return BoolBinaryExpr<Lhs, Rhs, LogicalAndOp>(lhs, rhs); }
-
     template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
-        requires std::same_as<typename Lhs::value_type, bool>&& std::same_as<typename Rhs::value_type, bool>
-    auto operator|(const Lhs& lhs, const Rhs& rhs) { return BoolBinaryExpr<Lhs, Rhs, LogicalOrOp>(lhs, rhs); }
-
+    auto operator > (const Lhs& lhs, const Rhs& rhs) { return BoolBinaryExpr<Lhs, Rhs, CompareOp<CompareKind::greater>>(lhs, rhs); }
     template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
-        requires std::same_as<typename Lhs::value_type, bool>&& std::same_as<typename Rhs::value_type, bool>
-    auto operator^(const Lhs& lhs, const Rhs& rhs) { return BoolBinaryExpr<Lhs, Rhs, LogicalXorOp>(lhs, rhs); }
+    auto operator < (const Lhs& lhs, const Rhs& rhs) { return BoolBinaryExpr<Lhs, Rhs, CompareOp<CompareKind::less>>(lhs, rhs); }
+    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
+    auto operator >= (const Lhs& lhs, const Rhs& rhs) { return BoolBinaryExpr<Lhs, Rhs, CompareOp<CompareKind::greater_equal>>(lhs, rhs); }
+    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
+    auto operator <= (const Lhs& lhs, const Rhs& rhs) { return BoolBinaryExpr<Lhs, Rhs, CompareOp<CompareKind::less_equal>>(lhs, rhs); }
+    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
+    auto operator == (const Lhs& lhs, const Rhs& rhs) { return BoolBinaryExpr<Lhs, Rhs, CompareOp<CompareKind::equal>>(lhs, rhs); }
+    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
+    auto operator != (const Lhs& lhs, const Rhs& rhs) { return BoolBinaryExpr<Lhs, Rhs, CompareOp<CompareKind::not_equal>>(lhs, rhs); }
 
-    template<LazyArrayExpr Expr>
-        requires std::same_as<typename Expr::value_type, bool>
-    auto operator!(const Expr& expr) { return BoolUnaryExpr<Expr, LogicalNotOp>(expr); }
+    template<LazyArrayExpr Expr, NumericType Scalar>
+    auto operator > (const Expr& expr, Scalar scalar) { return BoolScalarExpr<Expr, Scalar, CompareOp<CompareKind::greater>>(expr, scalar); }
+    template<LazyArrayExpr Expr, NumericType Scalar>
+    auto operator < (const Expr& expr, Scalar scalar) { return BoolScalarExpr<Expr, Scalar, CompareOp<CompareKind::less>>(expr, scalar); }
+    template<LazyArrayExpr Expr, NumericType Scalar>
+    auto operator >= (const Expr& expr, Scalar scalar) { return BoolScalarExpr<Expr, Scalar, CompareOp<CompareKind::greater_equal>>(expr, scalar); }
+    template<LazyArrayExpr Expr, NumericType Scalar>
+    auto operator <= (const Expr& expr, Scalar scalar) { return BoolScalarExpr<Expr, Scalar, CompareOp<CompareKind::less_equal>>(expr, scalar); }
+    template<LazyArrayExpr Expr, NumericType Scalar>
+    auto operator == (const Expr& expr, Scalar scalar) { return BoolScalarExpr<Expr, Scalar, CompareOp<CompareKind::equal>>(expr, scalar); }
+    template<LazyArrayExpr Expr, NumericType Scalar>
+    auto operator != (const Expr& expr, Scalar scalar) { return BoolScalarExpr<Expr, Scalar, CompareOp<CompareKind::not_equal>>(expr, scalar); }
+
+    }
 }
 
 #if defined(NP_REQUIRE_WIDE_SIMD)
-namespace np::detail {
-static_assert(simd_traits<double>::vec_size >= 4,
+export namespace np::kernel {
+static_assert(SimdTraits<double>::vec_size >= 4,
     "np::Mat SIMD backend is narrower than 128-bit AVX: enable NP_SIMD_ARCH=avx2 (or wider) in CMake.");
 }
 #endif
 
 #endif // NP_MATRIX_HPP
+

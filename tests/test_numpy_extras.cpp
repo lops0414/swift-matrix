@@ -1,4 +1,4 @@
-#include <np/compat/extras.hpp>
+import np;
 
 #include <utils/aver.hpp>
 #include <utils/console.hpp>
@@ -42,12 +42,12 @@ void test_selection() {
     log_title("piecewise / select / compress / extract");
     const Mat<double> input = { 1.0, 2.0, 3.0, 4.0 };
     const Mat<double> piecewise = np::compat::piecewise(input,
-        { input < 2.0, input > 3.0 },
+        { np::compat::less(input, 2.0), np::compat::greater(input, 3.0) },
         { Mat<double>(input.shape, -1.0), Mat<double>(input.shape, 10.0) });
     aver::verify(piecewise[0] == -1.0 && piecewise[2] == 0.0 && piecewise[3] == 10.0, "np::compat::piecewise");
 
     const Mat<double> selected = np::compat::select(
-        { input < 2.0, input > 3.0 },
+        { np::compat::less(input, 2.0), np::compat::greater(input, 3.0) },
         { Mat<double>(input.shape, -1.0), Mat<double>(input.shape, 10.0) }, 5.0);
     aver::verify(selected[0] == -1.0 && selected[1] == 5.0 && selected[3] == 10.0, "np::compat::select");
 

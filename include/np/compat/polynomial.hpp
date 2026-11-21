@@ -3,16 +3,11 @@
 #define NP_COMPAT_POLYNOMIAL_HPP
 
 #include <np/matrix.hpp>
+#endif
 #include <np/compat/linalg.hpp>
 
-#include <algorithm>
-#include <cmath>
-#include <cstddef>
-#include <stdexcept>
-#include <utility>
-#include <vector>
 
-namespace np::compat {
+export namespace np::compat {
 
 using np::Complex;
 using np::Mat;
@@ -211,4 +206,4 @@ private:
 };
 } // namespace np::compat
 
-#endif // NP_COMPAT_POLYNOMIAL_HPP
+

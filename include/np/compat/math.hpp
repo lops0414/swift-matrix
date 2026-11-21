@@ -7,18 +7,9 @@
 // Every function is an explicit C++20 template constrained by DenseArray, so
 // the same implementation accepts np::Mat<T> and the non-owning np::MatView<T>.
 #include <np/mat_view.hpp>
+#endif
 
-#include <algorithm>
-#include <cmath>
-#include <cstddef>
-#include <limits>
-#include <numbers>
-#include <numeric>
-#include <type_traits>
-#include <utility>
-#include <vector>
-
-namespace np::compat {
+export namespace np::compat {
 
 using np::Complex;
 using np::Mat;
@@ -64,14 +55,14 @@ Mat<bool> unary_apply_bool(const A& input, Fn function) {
 template <DenseArray A, DenseArray B, class Fn>
 Mat<promote_t<A, B>> binary_array_apply(const A& lhs, const B& rhs, Fn function) {
     using R = promote_t<A, B>;
-    const std::vector<std::size_t> shape = detail::broadcast_shape(shape_of(lhs), shape_of(rhs));
-    const std::vector<std::size_t> out_strides = detail::compute_strides(shape);
-    const std::vector<std::size_t> lhs_strides = detail::compute_strides(shape_of(lhs));
-    const std::vector<std::size_t> rhs_strides = detail::compute_strides(shape_of(rhs));
+    const std::vector<std::size_t> shape = kernel::broadcast_shape(shape_of(lhs), shape_of(rhs));
+    const std::vector<std::size_t> out_strides = kernel::compute_strides(shape);
+    const std::vector<std::size_t> lhs_strides = kernel::compute_strides(shape_of(lhs));
+    const std::vector<std::size_t> rhs_strides = kernel::compute_strides(shape_of(rhs));
     Mat<R> out(shape, R{});
     for (std::size_t i = 0; i < out.size(); ++i) {
-        const std::size_t lhs_index = detail::broadcast_offset(i, shape, out_strides, shape_of(lhs), lhs_strides);
-        const std::size_t rhs_index = detail::broadcast_offset(i, shape, out_strides, shape_of(rhs), rhs_strides);
+        const std::size_t lhs_index = kernel::broadcast_offset(i, shape, out_strides, shape_of(lhs), lhs_strides);
+        const std::size_t rhs_index = kernel::broadcast_offset(i, shape, out_strides, shape_of(rhs), rhs_strides);
         out.dense_data[i] = static_cast<R>(function(lhs[lhs_index], rhs[rhs_index]));
     }
     return out;
@@ -91,14 +82,14 @@ Mat<promote_t<A, Mat<S>>> binary_scalar_apply(const A& lhs, S scalar, Fn functio
 
 template <DenseArray A, DenseArray B>
 Mat<bool> compare_array(const A& lhs, const B& rhs, auto function) {
-    const std::vector<std::size_t> shape = detail::broadcast_shape(shape_of(lhs), shape_of(rhs));
-    const std::vector<std::size_t> out_strides = detail::compute_strides(shape);
-    const std::vector<std::size_t> lhs_strides = detail::compute_strides(shape_of(lhs));
-    const std::vector<std::size_t> rhs_strides = detail::compute_strides(shape_of(rhs));
+    const std::vector<std::size_t> shape = kernel::broadcast_shape(shape_of(lhs), shape_of(rhs));
+    const std::vector<std::size_t> out_strides = kernel::compute_strides(shape);
+    const std::vector<std::size_t> lhs_strides = kernel::compute_strides(shape_of(lhs));
+    const std::vector<std::size_t> rhs_strides = kernel::compute_strides(shape_of(rhs));
     Mat<bool> out(shape, false);
     for (std::size_t i = 0; i < out.size(); ++i) {
-        const std::size_t lhs_index = detail::broadcast_offset(i, shape, out_strides, shape_of(lhs), lhs_strides);
-        const std::size_t rhs_index = detail::broadcast_offset(i, shape, out_strides, shape_of(rhs), rhs_strides);
+        const std::size_t lhs_index = kernel::broadcast_offset(i, shape, out_strides, shape_of(lhs), lhs_strides);
+        const std::size_t rhs_index = kernel::broadcast_offset(i, shape, out_strides, shape_of(rhs), rhs_strides);
         out.dense_data[i] = function(lhs[lhs_index], rhs[rhs_index]);
     }
     return out;
@@ -574,15 +565,15 @@ bool array_equal(const A& lhs, const B& rhs) {
 template <DenseArray A, DenseArray B>
 std::pair<Mat<promote_t<A, B>>, Mat<promote_t<A, B>>> divmod(const A& lhs, const B& rhs) {
     using R = promote_t<A, B>;
-    const std::vector<std::size_t> shape = detail::broadcast_shape(shape_of(lhs), shape_of(rhs));
-    const std::vector<std::size_t> out_strides = detail::compute_strides(shape);
-    const std::vector<std::size_t> lhs_strides = detail::compute_strides(shape_of(lhs));
-    const std::vector<std::size_t> rhs_strides = detail::compute_strides(shape_of(rhs));
+    const std::vector<std::size_t> shape = kernel::broadcast_shape(shape_of(lhs), shape_of(rhs));
+    const std::vector<std::size_t> out_strides = kernel::compute_strides(shape);
+    const std::vector<std::size_t> lhs_strides = kernel::compute_strides(shape_of(lhs));
+    const std::vector<std::size_t> rhs_strides = kernel::compute_strides(shape_of(rhs));
     Mat<R> quotient(shape, R{});
     Mat<R> remainder(shape, R{});
     for (std::size_t i = 0; i < quotient.size(); ++i) {
-        const std::size_t lhs_index = detail::broadcast_offset(i, shape, out_strides, shape_of(lhs), lhs_strides);
-        const std::size_t rhs_index = detail::broadcast_offset(i, shape, out_strides, shape_of(rhs), rhs_strides);
+        const std::size_t lhs_index = kernel::broadcast_offset(i, shape, out_strides, shape_of(lhs), lhs_strides);
+        const std::size_t rhs_index = kernel::broadcast_offset(i, shape, out_strides, shape_of(rhs), rhs_strides);
         const R x = static_cast<R>(lhs[lhs_index]);
         const R y = static_cast<R>(rhs[rhs_index]);
         const R q = std::floor(x / y);
@@ -594,4 +585,4 @@ std::pair<Mat<promote_t<A, B>>, Mat<promote_t<A, B>>> divmod(const A& lhs, const
 
 } // namespace np::compat
 
-#endif // NP_COMPAT_MATH_HPP
+

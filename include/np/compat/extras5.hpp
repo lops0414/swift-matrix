@@ -3,17 +3,13 @@
 #define NP_COMPAT_EXTRAS5_HPP
 
 #include <np/matrix.hpp>
+#endif
 #include <np/compat/extras4.hpp>
 #include <np/compat/extras.hpp>
 #include <np/compat/random_extra.hpp>
 
-#include <algorithm>
-#include <cmath>
-#include <cstddef>
-#include <numbers>
-#include <vector>
 
-namespace np::compat {
+export namespace np::compat {
 
 using np::Mat;
 
@@ -154,17 +150,17 @@ Mat<T> require(const Mat<T>& input, int requirements = 0) {
 
 template <NumericType T>
 Mat<T> where(const Mat<bool>& condition, const Mat<T>& x, const Mat<T>& y) {
-    const std::vector<std::size_t> shape = detail::broadcast_shape(condition.shape, x.shape);
+    const std::vector<std::size_t> shape = kernel::broadcast_shape(condition.shape, x.shape);
     Mat<T> out = Mat<T>::uninitialized(shape, x.precision_mode);
-    const auto out_strides = detail::compute_strides(shape);
-    const auto condition_strides = detail::compute_strides(condition.shape);
-    const auto x_strides = detail::compute_strides(x.shape);
-    const auto y_strides = detail::compute_strides(y.shape);
+    const auto out_strides = kernel::compute_strides(shape);
+    const auto condition_strides = kernel::compute_strides(condition.shape);
+    const auto x_strides = kernel::compute_strides(x.shape);
+    const auto y_strides = kernel::compute_strides(y.shape);
     for (std::size_t i = 0; i < out.size(); ++i) {
-        const bool select = condition.dense_data[detail::broadcast_offset(i, shape, out_strides, condition.shape, condition_strides)];
+        const bool select = condition.dense_data[kernel::broadcast_offset(i, shape, out_strides, condition.shape, condition_strides)];
         out.dense_data[i] = select
-            ? x.dense_data[detail::broadcast_offset(i, shape, out_strides, x.shape, x_strides)]
-            : y.dense_data[detail::broadcast_offset(i, shape, out_strides, y.shape, y_strides)];
+            ? x.dense_data[kernel::broadcast_offset(i, shape, out_strides, x.shape, x_strides)]
+            : y.dense_data[kernel::broadcast_offset(i, shape, out_strides, y.shape, y_strides)];
     }
     return out;
 }
@@ -184,4 +180,4 @@ Mat<T> f(double dfn, double dfd, const std::vector<std::size_t>& shape_value) {
 
 } // namespace np::compat
 
-#endif // NP_COMPAT_EXTRAS5_HPP
+

@@ -8,13 +8,11 @@
 // The zero-copy paths are the element-wise/reduction kernels and explicit
 // view sum/mean/dot in view_algorithms.hpp.
 #include <np/mat_view.hpp>
+#endif
 #include <np/compat/linalg.hpp>
 
-#include <string_view>
-#include <utility>
-#include <vector>
 
-namespace np::compat {
+export namespace np::compat {
 
 template <NumericType T>
 T vdot(const MatView<T>& lhs, const MatView<T>& rhs) { return vdot(lhs.to_owned(), rhs.to_owned()); }
@@ -83,4 +81,4 @@ double norm(const MatView<T>& input, std::string_view order) { return norm(input
 
 } // namespace np::compat
 
-#endif // NP_COMPAT_VIEW_LINALG_HPP
+

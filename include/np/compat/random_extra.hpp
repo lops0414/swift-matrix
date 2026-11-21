@@ -3,18 +3,11 @@
 #define NP_COMPAT_RANDOM_EXTRA_HPP
 
 #include <np/matrix.hpp>
+#endif
 #include <np/compat/random.hpp>
 #include <np/linalg.hpp>
 
-#include <algorithm>
-#include <cmath>
-#include <cstddef>
-#include <cstdint>
-#include <limits>
-#include <random>
-#include <vector>
-
-namespace np::compat {
+export namespace np::compat {
 
 using np::Mat;
 
@@ -392,4 +385,4 @@ inline Generator default_rng(uint64_t seed_value = std::mt19937_64::default_seed
 
 } // namespace np::compat
 
-#endif // NP_COMPAT_RANDOM_EXTRA_HPP
+

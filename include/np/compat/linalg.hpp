@@ -3,22 +3,13 @@
 #define NP_COMPAT_LINALG_HPP
 
 #include <np/matrix.hpp>
+#endif
 #include <np/linalg.hpp>
 #include <np/compat/reductions.hpp>
 #include <np/compat/manipulation.hpp>
 
-#include <algorithm>
-#include <cmath>
-#include <complex>
-#include <cstddef>
-#include <limits>
-#include <numbers>
-#include <stdexcept>
-#include <string_view>
-#include <utility>
-#include <vector>
 
-namespace np::compat {
+export namespace np::compat {
 
 using np::Mat;
 
@@ -717,4 +708,4 @@ double norm(const Mat<T>& input, std::string_view order) {
 }
 } // namespace np::compat
 
-#endif // NP_COMPAT_LINALG_HPP
+

@@ -10,15 +10,11 @@
 #include <libcmaes/opti_err.hpp>
 #include <libcmaes/updates.hpp>
 
-#include <chrono>
-#include <fstream>
-#include <limits>
-#include <memory>
-#include <string>
+#endif
 
 namespace libcmaes {
 
-template <class TCovarianceUpdate, class TGenoPheno = GenoPheno<NoBoundStrategy>>
+export template <class TCovarianceUpdate, class TGenoPheno = GenoPheno<NoBoundStrategy>>
 class CMAStrategy : public ESOStrategy<CMAParameters<TGenoPheno>, CMASolutions, CMAStopCriteria<TGenoPheno>> {
 public:
     using Base = ESOStrategy<CMAParameters<TGenoPheno>, CMASolutions, CMAStopCriteria<TGenoPheno>>;
@@ -269,4 +265,4 @@ protected:
 
 } // namespace libcmaes
 
-#endif // LIBCMAES_CMASTRATEGY_HPP
+

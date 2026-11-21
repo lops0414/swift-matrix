@@ -3,18 +3,11 @@
 #define NP_COMPAT_EXTRAS3_HPP
 
 #include <np/matrix.hpp>
+#endif
 #include <np/compat/extras2.hpp>
 
-#include <algorithm>
-#include <cmath>
-#include <cstddef>
-#include <cstdint>
-#include <limits>
-#include <numeric>
-#include <utility>
-#include <vector>
 
-namespace np::compat {
+export namespace np::compat {
 
 using np::Mat;
 
@@ -178,4 +171,4 @@ HistogramDDResult histogramdd(const std::vector<Mat<T>>& samples, std::size_t bi
 
 } // namespace np::compat
 
-#endif // NP_COMPAT_EXTRAS3_HPP
+

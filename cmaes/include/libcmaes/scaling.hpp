@@ -4,14 +4,11 @@
 
 #include <libcmaes/eo_matrix.hpp>
 
-#include <cmath>
-#include <limits>
-#include <set>
-#include <vector>
+#endif
 
 namespace libcmaes {
 
-class NoScalingStrategy {
+export class NoScalingStrategy {
 public:
     NoScalingStrategy() = default;
 
@@ -36,7 +33,7 @@ public:
     double _intmax = std::numeric_limits<double>::max();
 };
 
-class linScalingStrategy {
+export class linScalingStrategy {
 public:
     linScalingStrategy()
         : _scaling(constant_vec(1, 1.0)), _shift(zero_vec(1)), _id(true) {}
@@ -99,4 +96,4 @@ public:
 
 } // namespace libcmaes
 
-#endif // LIBCMAES_SCALING_HPP
+

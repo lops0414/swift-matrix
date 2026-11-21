@@ -1,17 +1,20 @@
 # 项目规则（AGENTS.md）
 
-本仓库是 `swift-matrix` C++20 科学计算库，并在 `cmaes/` 下以 `reference/cma-es`（libcmaes 0.10）为蓝本做 1:1 移植。所有接手者必须遵守以下规则。
+本仓库是 `swift-matrix` C++23 科学计算库，并在 `cmaes/` 下以 `reference/cma-es`（libcmaes 0.10）为蓝本做 1:1 移植。所有接手者必须遵守以下规则。
 
 ## 1. 语言与代码风格
 
-- 使用 **C++20**：`concept`、`requires`、`constexpr`、`std::span`、`std::source_location` 等；不要引入 C++23 专属特性。
+- 使用 **C++23** 模块：`import std;`、`export module`、`std::span`、`concept`、`requires`、`constexpr`。
+- 模块接口直接放在 `include/np/*.hpp`，禁止 `modules/` 目录、禁止 `.cppm` 后缀、禁止 `export { #include ... }`、禁止 `NP_MODULE_PARTITION`。
+- 标准库只用 `import std;`；模块路径不得包含标准库头文件。
+- 只显式 `export` 公共 `class`/`struct`/函数/类型别名；内部 kernel 放在公开的 `np::kernel` / `libcmaes::kernel` 实现命名空间，不导出 `detail`。
 - 遵循 **RAII**：
   - 禁止裸 `new` / `delete` / `malloc` / `free`；
   - 资源（文件、线程、锁、缓冲）必须由拥有所有权的对象管理，优先 `std::unique_ptr`、`std::vector`、`std::ofstream`、`std::jthread`；
   - 类型默认遵循 Rule of Zero；需要自定义析构时，同时正确处理拷贝/移动（Rule of Five）。
 - 优先值语义与 `const` 正确性；不要把拥有所有权的裸指针放进接口。
 - 矩阵/向量统一使用 `np::Mat<T>`；CMA-ES 移植层使用 `libcmaes::dVec` / `libcmaes::dMat` 别名，不引入 Eigen。
-- 头文件使用 `#pragma once` + include guard 双保险；实现尽量 `inline` / 模板化，避免 ODR 问题。
+- 模块接口使用显式 `export`；实现尽量 `inline` / 模板化，避免 ODR 问题。
 - 注释、提交说明、对用户的回复使用中文；标识符使用英文。
 
 ## 2. CMake 与宽指令集（强制）
@@ -25,8 +28,8 @@
   - 目标必须继承 `NP_REQUIRE_WIDE_SIMD=1` 与 `NP_SIMD_ARCH_NAME="..."` 编译定义。
 - `include/np/matrix.hpp` 中的 `static_assert(simd_traits<double>::vec_size >= 4, ...)` 不得删除或弱化。
 - 测试必须显式断言：
-  - `np::detail::simd_traits<double>::vec_size >= 4`；
-  - `np::detail::simd_traits<float>::vec_size >= 8`；
+  - `np::simd_width_double >= 4`；
+  - `np::simd_width_float >= 8`；
   - `NP_SIMD_ARCH_NAME` 与运行时日志一致。
 - 默认构建命令（Windows / VS 2026）：
 

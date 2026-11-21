@@ -5,13 +5,12 @@
 #include <libcmaes/cmasolutions.hpp>
 #include <libcmaes/eigenmvn.hpp>
 
-#include <algorithm>
-#include <cmath>
+#endif
 
 namespace libcmaes {
 
 // Reference CMA-ES covariance update (Hansen 2009), Eqs. (2)-(6).
-class CovarianceUpdate {
+export class CovarianceUpdate {
 public:
     template <class TGenoPheno>
     static void update(const CMAParameters<TGenoPheno>& parameters,
@@ -87,7 +86,7 @@ public:
 };
 
 // Active CMA-ES covariance update, Eqs. (2)-(9) of the reference implementation.
-class ACovarianceUpdate {
+export class ACovarianceUpdate {
 public:
     template <class TGenoPheno>
     static void update(const CMAParameters<TGenoPheno>& parameters,
@@ -197,7 +196,7 @@ public:
 };
 
 // Linear-time VD-CMA update (Akimoto, Auger, Hansen, GECCO 2014).
-class VDCMAUpdate {
+export class VDCMAUpdate {
 public:
     template <class TGenoPheno>
     static void update(const CMAParameters<TGenoPheno>& parameters,
@@ -342,4 +341,4 @@ public:
 
 } // namespace libcmaes
 
-#endif // LIBCMAES_UPDATES_HPP
+

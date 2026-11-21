@@ -4,15 +4,13 @@
 
 #include <libcmaes/eo_matrix.hpp>
 
-#include <cmath>
-#include <random>
-#include <stdexcept>
+#endif
 
 namespace libcmaes {
 
 // Multivariate normal sampler, ported from libcmaes' EigenMultivariateNormal.
 // The eigendecomposition path uses np::symmetric_eigen (Jacobi).
-class EigenMultivariateNormal {
+export class EigenMultivariateNormal {
 public:
     explicit EigenMultivariateNormal(const bool& use_cholesky = false,
         const uint64_t& seed = std::mt19937::default_seed)
@@ -139,4 +137,4 @@ private:
 
 } // namespace libcmaes
 
-#endif // LIBCMAES_EIGENMVN_HPP
+

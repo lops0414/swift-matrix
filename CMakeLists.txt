@@ -1,13 +1,15 @@
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 4.5)
 project(swift_matrix LANGUAGES CXX)
 
 if(NOT CMAKE_CONFIGURATION_TYPES AND NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
 
-set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_CXX_SCAN_FOR_MODULES ON)
+set(CMAKE_CXX_MODULE_STD ON)
 
 find_package(Threads REQUIRED)
 
@@ -55,22 +57,45 @@ function(np_apply_simd target scope)
     endif()
 endfunction()
 
+# C++23 module interface: import np;  (partitions: :core, :compat, :cmaes)
+set(NP_MODULE_SOURCES
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/np/np.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/np/np_core.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/np/np_compat.hpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/np/np_cmaes.hpp)
+set_source_files_properties(${NP_MODULE_SOURCES} PROPERTIES
+    LANGUAGE CXX
+    CXX_SCAN_FOR_MODULES ON)
+
+add_library(swift_matrix_modules STATIC)
+target_sources(swift_matrix_modules PUBLIC FILE_SET CXX_MODULES FILES ${NP_MODULE_SOURCES})
+target_include_directories(swift_matrix_modules PUBLIC
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/cmaes/include)
+np_apply_simd(swift_matrix_modules PUBLIC)
+set_target_properties(swift_matrix_modules PROPERTIES
+    LINKER_LANGUAGE CXX
+    CXX_STANDARD 23
+    CXX_STANDARD_REQUIRED ON
+    CXX_EXTENSIONS OFF
+    CXX_SCAN_FOR_MODULES ON
+    CXX_MODULE_STD ON)
+if(MSVC)
+    target_compile_options(swift_matrix_modules PRIVATE /utf-8 /W4 /permissive-)
+else()
+    target_compile_options(swift_matrix_modules PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
 add_library(swift_matrix INTERFACE)
-target_include_directories(swift_matrix INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(swift_matrix INTERFACE Threads::Threads)
+target_include_directories(swift_matrix INTERFACE
+    ${CMAKE_CURRENT_SOURCE_DIR}/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/cmaes/include)
+target_compile_features(swift_matrix INTERFACE cxx_std_23)
+target_link_libraries(swift_matrix INTERFACE swift_matrix_modules Threads::Threads)
 np_apply_simd(swift_matrix INTERFACE)
 
-add_library(swift_cmaes STATIC cmaes/src/cmaes.cpp)
-target_include_directories(swift_cmaes PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/cmaes/include)
-target_include_directories(swift_cmaes PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(swift_cmaes PUBLIC swift_matrix)
-np_apply_simd(swift_cmaes PUBLIC)
-
-if(MSVC)
-    target_compile_options(swift_cmaes PRIVATE /utf-8 /W4 /permissive-)
-else()
-    target_compile_options(swift_cmaes PRIVATE -Wall -Wextra -Wpedantic)
-endif()
+add_library(swift_cmaes INTERFACE)
+target_link_libraries(swift_cmaes INTERFACE swift_matrix)
 
 if(NP_BUILD_TESTS)
     enable_testing()
@@ -132,6 +157,15 @@ if(NP_BUILD_TESTS)
     else()
         target_compile_options(numpy_linalg_tests PRIVATE -Wall -Wextra -Wpedantic)
     endif()
+
+    add_executable(module_smoke_tests tests/test_modules.cpp)
+    target_link_libraries(module_smoke_tests PRIVATE swift_matrix_modules)
+    if(MSVC)
+        target_compile_options(module_smoke_tests PRIVATE /utf-8 /W4 /permissive-)
+    else()
+        target_compile_options(module_smoke_tests PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    add_test(NAME module_smoke_tests COMMAND module_smoke_tests)
 
     add_test(NAME matrix_tests COMMAND matrix_tests)
     add_test(NAME cmaes_tests COMMAND cmaes_tests)
