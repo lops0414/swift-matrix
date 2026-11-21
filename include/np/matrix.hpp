@@ -1248,8 +1248,7 @@ export template<typename T>
         }
 
 
-export namespace kernel {
-        template<NumericType T, typename VecOp, typename ScalarOp>
+export template<NumericType T, typename VecOp, typename ScalarOp>
         void dense_binary_apply(const T* lhs, const T* rhs, T* out, size_t n, VecOp vec_op, ScalarOp scalar_op) {
             parallel_for_chunks(n, 1 << 18, [&](size_t begin, size_t end) {
                 using traits = SimdTraits<T>;
@@ -1267,6 +1266,8 @@ export namespace kernel {
                 }, bandwidth_threads);
         }
 
+
+export namespace kernel {
         template<NumericType T, typename VecOp, typename ScalarOp>
         void dense_scalar_apply_inplace(T* data, T scalar, size_t n, VecOp vec_op, ScalarOp scalar_op) {
             parallel_for_chunks(n, 1 << 18, [&](size_t begin, size_t end) {
