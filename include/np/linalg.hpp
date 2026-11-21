@@ -253,11 +253,10 @@ export inline SymmetricEigen symmetric_eigen(const Matrix& input, double toleran
             result.vectors.dense_data[row * n + new_index] = v.dense_data[row * n + old_index];
         }
     }
-    // Eigen SelfAdjointEigenSolver normalizes each eigenvector so its first
-    // nonzero component is positive. Match that convention for deterministic
-    // sampling and reference comparison.
+    // Match Eigen SelfAdjointEigenSolver sign convention: the last nonzero
+    // component of each eigenvector is positive.
     for (std::size_t column = 0; column < n; ++column) {
-        for (std::size_t row = 0; row < n; ++row) {
+        for (std::size_t row = n; row-- > 0;) {
             const double value = result.vectors.dense_data[row * n + column];
             if (std::abs(value) <= 1e-14) continue;
             if (value < 0.0) {
