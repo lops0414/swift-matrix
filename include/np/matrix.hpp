@@ -1124,6 +1124,13 @@ struct MatExpressionKernel<T, DivOp> {
     static bool left_scalar(const T* s, T v, T* o, size_t n) { dense_left_div_scalar(s,v,o,n); return true; }
 };
 
+export template<typename Expr>
+        auto dense_expr_ptr_or_null(const Expr& expr) -> const typename Expr::value_type* {
+            if constexpr (is_mat_v<Expr>) return expr.dense_data_if_contiguous();
+            else return nullptr;
+        }
+
+
 export namespace kernel {
         template<NumericType T, typename VecOp, typename ScalarOp>
         void dense_binary_apply(const T* lhs, const T* rhs, T* out, size_t n, VecOp vec_op, ScalarOp scalar_op) {
@@ -1555,12 +1562,6 @@ export namespace kernel {
             dense_blocked_matmul(a, b_transposed.data(), c, m, n, p, tuning);
         }
 
-        template<typename Expr>
-        auto dense_expr_ptr_or_null(const Expr& expr) -> const typename Expr::value_type* {
-            if constexpr (is_mat_v<Expr>) return expr.dense_data_if_contiguous();
-            else return nullptr;
-        }
-
         struct LogicalAndOp {
             template<typename T>
             static bool apply(const T& lhs, const T& rhs) { return static_cast<bool>(lhs) && static_cast<bool>(rhs); }
@@ -1793,7 +1794,6 @@ export namespace kernel {
     export using kernel::ScalarExpr;
     export using kernel::dense_blocked_matmul;
     export using kernel::dense_matmul_dispatch;
-    export using kernel::dense_expr_ptr_or_null;
     export using kernel::dot_unrolled;
     export using kernel::parallel_for_chunks;
     export using kernel::parallel_reduce_chunks;
