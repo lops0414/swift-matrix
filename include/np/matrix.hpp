@@ -978,6 +978,15 @@ export {
 
 }
 
+export template<typename T>
+struct is_mat : std::false_type {};
+
+template<NumericType T>
+struct is_mat<Mat<T>> : std::true_type {};
+
+export template<typename T>
+inline constexpr bool is_mat_v = is_mat<std::decay_t<T>>::value;
+
 export namespace kernel {
         template<NumericType T, typename VecOp, typename ScalarOp>
         void dense_binary_apply(const T* lhs, const T* rhs, T* out, size_t n, VecOp vec_op, ScalarOp scalar_op) {
@@ -1418,15 +1427,6 @@ export namespace kernel {
         }
 
         template<typename T>
-        struct is_mat : std::false_type {};
-
-        template<NumericType T>
-        struct is_mat<Mat<T>> : std::true_type {};
-
-        template<typename T>
-        inline constexpr bool is_mat_v = is_mat<std::decay_t<T>>::value;
-
-        template<typename T>
         struct is_initializer_list : std::false_type {};
 
         template<typename T>
@@ -1797,8 +1797,6 @@ export namespace kernel {
     export using kernel::dense_matmul_dispatch;
     export using kernel::dense_expr_ptr_or_null;
     export using kernel::dot_unrolled;
-    export using kernel::is_mat;
-    export using kernel::is_mat_v;
     export using kernel::is_overflow;
     export using kernel::make_expr_storage;
     export using kernel::parallel_for_chunks;
