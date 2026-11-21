@@ -4,6 +4,7 @@ import np;
 int main(int argc, char** argv) {
     const int dim = argc > 1 ? std::atoi(argv[1]) : 3;
     const int iterations = argc > 2 ? std::atoi(argv[2]) : 10;
+    const int algorithm = argc > 3 ? std::atoi(argv[3]) : 0;
     std::vector<double> x0(static_cast<std::size_t>(dim), 0.0);
     for (int i = 0; i < dim; ++i) x0[static_cast<std::size_t>(i)] = (i % 2 == 0) ? 3.0 : -2.0;
     libcmaes::FitFunc sphere = [](const double* x, const int& n) {
@@ -12,6 +13,7 @@ int main(int argc, char** argv) {
     libcmaes::CMAParameters<> parameters(x0, 0.5, 20, 12345);
     parameters.set_max_fevals(1000000);
     parameters.set_max_iter(iterations);
+    parameters.set_algo(algorithm);
     const libcmaes::CMASolutions solutions = libcmaes::cmaes(sphere, parameters);
     const auto& cov = solutions._cov;
     std::printf("COV %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g %.17g\n",
