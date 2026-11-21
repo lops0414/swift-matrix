@@ -68,7 +68,7 @@ export inline Matrix outer(const Vec& lhs, const Vec& rhs) {
 
 inline double dot(const Vec& lhs, const Vec& rhs) {
     assert(lhs.size() == rhs.size());
-    return kernel::dot_unrolled(lhs.dense_data.data(), rhs.dense_data.data(), lhs.size());
+    return dot_unrolled(lhs.dense_data.data(), rhs.dense_data.data(), lhs.size());
 }
 
 inline double squared_norm(const Vec& value) {

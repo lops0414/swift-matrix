@@ -1207,6 +1207,47 @@ export template<typename T, typename Fn>
         }
 
 
+export template<typename T>
+        inline T dot_unrolled(const T* lhs, const T* rhs, size_t n) {
+            using traits = SimdTraits<T>;
+            if constexpr (traits::vec_size > 1) {
+                constexpr size_t width = traits::vec_size;
+                using vec_t = typename traits::vec_t;
+                vec_t acc0 = traits::zero();
+                vec_t acc1 = traits::zero();
+                vec_t acc2 = traits::zero();
+                vec_t acc3 = traits::zero();
+                size_t i = 0;
+                for (; i + 4 * width - 1 < n; i += 4 * width) {
+                    acc0 = traits::fmadd(traits::loadu(lhs + i), traits::loadu(rhs + i), acc0);
+                    acc1 = traits::fmadd(traits::loadu(lhs + i + width), traits::loadu(rhs + i + width), acc1);
+                    acc2 = traits::fmadd(traits::loadu(lhs + i + 2 * width), traits::loadu(rhs + i + 2 * width), acc2);
+                    acc3 = traits::fmadd(traits::loadu(lhs + i + 3 * width), traits::loadu(rhs + i + 3 * width), acc3);
+                }
+                vec_t acc = traits::add(traits::add(acc0, acc1), traits::add(acc2, acc3));
+                for (; i + width - 1 < n; i += width) {
+                    acc = traits::fmadd(traits::loadu(lhs + i), traits::loadu(rhs + i), acc);
+                }
+                T sum = traits::reduce_add(acc);
+                for (; i < n; ++i) sum += lhs[i] * rhs[i];
+                return sum;
+            }
+            else {
+                T acc0 = T(0), acc1 = T(0), acc2 = T(0), acc3 = T(0);
+                size_t i = 0;
+                for (; i + 15 < n; i += 16) {
+                    acc0 += lhs[i] * rhs[i] + lhs[i + 4] * rhs[i + 4] + lhs[i + 8] * rhs[i + 8] + lhs[i + 12] * rhs[i + 12];
+                    acc1 += lhs[i + 1] * rhs[i + 1] + lhs[i + 5] * rhs[i + 5] + lhs[i + 9] * rhs[i + 9] + lhs[i + 13] * rhs[i + 13];
+                    acc2 += lhs[i + 2] * rhs[i + 2] + lhs[i + 6] * rhs[i + 6] + lhs[i + 10] * rhs[i + 10] + lhs[i + 14] * rhs[i + 14];
+                    acc3 += lhs[i + 3] * rhs[i + 3] + lhs[i + 7] * rhs[i + 7] + lhs[i + 11] * rhs[i + 11] + lhs[i + 15] * rhs[i + 15];
+                }
+                T sum = acc0 + acc1 + acc2 + acc3;
+                for (; i < n; ++i) sum += lhs[i] * rhs[i];
+                return sum;
+            }
+        }
+
+
 export namespace kernel {
         template<NumericType T, typename VecOp, typename ScalarOp>
         void dense_binary_apply(const T* lhs, const T* rhs, T* out, size_t n, VecOp vec_op, ScalarOp scalar_op) {
@@ -1325,46 +1366,6 @@ export namespace kernel {
             dense_scalar_apply_out(src, scalar, out, n,
                 [](auto lhs_vec, auto rhs_vec) { return SimdTraits<T>::div(lhs_vec, rhs_vec); },
                 [](const T& lhs, const T& rhs) { return lhs / rhs; }, true);
-        }
-
-        template<typename T>
-        inline T dot_unrolled(const T* lhs, const T* rhs, size_t n) {
-            using traits = SimdTraits<T>;
-            if constexpr (traits::vec_size > 1) {
-                constexpr size_t width = traits::vec_size;
-                using vec_t = typename traits::vec_t;
-                vec_t acc0 = traits::zero();
-                vec_t acc1 = traits::zero();
-                vec_t acc2 = traits::zero();
-                vec_t acc3 = traits::zero();
-                size_t i = 0;
-                for (; i + 4 * width - 1 < n; i += 4 * width) {
-                    acc0 = traits::fmadd(traits::loadu(lhs + i), traits::loadu(rhs + i), acc0);
-                    acc1 = traits::fmadd(traits::loadu(lhs + i + width), traits::loadu(rhs + i + width), acc1);
-                    acc2 = traits::fmadd(traits::loadu(lhs + i + 2 * width), traits::loadu(rhs + i + 2 * width), acc2);
-                    acc3 = traits::fmadd(traits::loadu(lhs + i + 3 * width), traits::loadu(rhs + i + 3 * width), acc3);
-                }
-                vec_t acc = traits::add(traits::add(acc0, acc1), traits::add(acc2, acc3));
-                for (; i + width - 1 < n; i += width) {
-                    acc = traits::fmadd(traits::loadu(lhs + i), traits::loadu(rhs + i), acc);
-                }
-                T sum = traits::reduce_add(acc);
-                for (; i < n; ++i) sum += lhs[i] * rhs[i];
-                return sum;
-            }
-            else {
-                T acc0 = T(0), acc1 = T(0), acc2 = T(0), acc3 = T(0);
-                size_t i = 0;
-                for (; i + 15 < n; i += 16) {
-                    acc0 += lhs[i] * rhs[i] + lhs[i + 4] * rhs[i + 4] + lhs[i + 8] * rhs[i + 8] + lhs[i + 12] * rhs[i + 12];
-                    acc1 += lhs[i + 1] * rhs[i + 1] + lhs[i + 5] * rhs[i + 5] + lhs[i + 9] * rhs[i + 9] + lhs[i + 13] * rhs[i + 13];
-                    acc2 += lhs[i + 2] * rhs[i + 2] + lhs[i + 6] * rhs[i + 6] + lhs[i + 10] * rhs[i + 10] + lhs[i + 14] * rhs[i + 14];
-                    acc3 += lhs[i + 3] * rhs[i + 3] + lhs[i + 7] * rhs[i + 7] + lhs[i + 11] * rhs[i + 11] + lhs[i + 15] * rhs[i + 15];
-                }
-                T sum = acc0 + acc1 + acc2 + acc3;
-                for (; i < n; ++i) sum += lhs[i] * rhs[i];
-                return sum;
-            }
         }
 
         template<typename T>
@@ -1788,7 +1789,6 @@ export namespace kernel {
     export using kernel::ScalarExpr;
     export using kernel::dense_blocked_matmul;
     export using kernel::dense_matmul_dispatch;
-    export using kernel::dot_unrolled;
     export using kernel::transpose_dense;
     export using kernel::transpose_dense_into;
 
