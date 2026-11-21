@@ -1448,7 +1448,7 @@ export template<typename T>
         }
 
 
-export namespace kernel {
+    export {
         template<NumericType T, typename VecOp, typename ScalarOp>
         void dense_scalar_apply_inplace(T* data, T scalar, size_t n, VecOp vec_op, ScalarOp scalar_op) {
             parallel_for_chunks(n, 1 << 18, [&](size_t begin, size_t end) {
@@ -1782,15 +1782,15 @@ export namespace kernel {
             size_t size_cache = 0;
         };
 
-    } // namespace kernel
+    }
 
-    export using kernel::BinaryExpr;
-    export using kernel::BoolBinaryExpr;
-    export using kernel::BoolLeftScalarExpr;
-    export using kernel::BoolScalarExpr;
-    export using kernel::BoolUnaryExpr;
-    export using kernel::LeftScalarExpr;
-    export using kernel::ScalarExpr;
+
+
+
+
+
+
+
 
     // ==================== 2. CSR 稀疏矩阵 ====================
     export template<NumericType T>
@@ -1932,25 +1932,10 @@ export namespace kernel {
         static void scalar_apply(const T* s, T* o, size_t n, Op op) { for (size_t i=0;i<n;++i) o[i]=op(s[i]); }
     };
 
-export template <NumericType T>
-void dense_add(const T* lhs, const T* rhs, T* out, size_t n) { MatElementwiseKernel::add(lhs, rhs, out, n); }
-export template <NumericType T>
-void dense_sub(const T* lhs, const T* rhs, T* out, size_t n) { MatElementwiseKernel::sub(lhs, rhs, out, n); }
-export template <NumericType T>
-void dense_mul(const T* lhs, const T* rhs, T* out, size_t n) { MatElementwiseKernel::mul(lhs, rhs, out, n); }
-export template <NumericType T>
-void dense_div(const T* lhs, const T* rhs, T* out, size_t n) { MatElementwiseKernel::div(lhs, rhs, out, n); }
-export template <NumericType T> void dense_add_scalar(const T* s, T v, T* o, size_t n) { MatElementwiseKernel::add_scalar(s,v,o,n); }
-export template <NumericType T> void dense_sub_scalar(const T* s, T v, T* o, size_t n) { MatElementwiseKernel::sub_scalar(s,v,o,n); }
-export template <NumericType T> void dense_mul_scalar(const T* s, T v, T* o, size_t n) { MatElementwiseKernel::mul_scalar(s,v,o,n); }
-export template <NumericType T> void dense_div_scalar(const T* s, T v, T* o, size_t n) { MatElementwiseKernel::div_scalar(s,v,o,n); }
-export template <NumericType T> void dense_left_sub_scalar(T v, const T* s, T* o, size_t n) { MatElementwiseKernel::left_sub_scalar(v,s,o,n); }
-export template <NumericType T> void dense_left_div_scalar(T v, const T* s, T* o, size_t n) { MatElementwiseKernel::left_div_scalar(v,s,o,n); }
-export template <NumericType T> void dense_add_scalar_inplace(T* d, T v, size_t n) { MatElementwiseKernel::add_scalar_inplace(d,v,n); }
-export template <NumericType T> void dense_sub_scalar_inplace(T* d, T v, size_t n) { MatElementwiseKernel::sub_scalar_inplace(d,v,n); }
-export template <NumericType T> void dense_mul_scalar_inplace(T* d, T v, size_t n) { MatElementwiseKernel::mul_scalar_inplace(d,v,n); }
-export template <NumericType T> void dense_div_scalar_inplace(T* d, T v, size_t n) { MatElementwiseKernel::div_scalar_inplace(d,v,n); }
-export template <NumericType T, class Op> void dense_scalar_apply(const T* s, T* o, size_t n, Op op) { MatElementwiseKernel::scalar_apply(s,o,n,op); }
+    export template <NumericType T> void dense_add(const T* l, const T* r, T* o, size_t n) { MatElementwiseKernel::add(l,r,o,n); }
+    export template <NumericType T> void dense_sub(const T* l, const T* r, T* o, size_t n) { MatElementwiseKernel::sub(l,r,o,n); }
+    export template <NumericType T> void dense_mul(const T* l, const T* r, T* o, size_t n) { MatElementwiseKernel::mul(l,r,o,n); }
+    export template <NumericType T> void dense_div(const T* l, const T* r, T* o, size_t n) { MatElementwiseKernel::div(l,r,o,n); }
 
     export template<NumericType T>
     class Mat {
