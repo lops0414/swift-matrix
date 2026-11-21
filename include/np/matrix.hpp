@@ -146,7 +146,25 @@ namespace np {
     using indexing::new_axis;
     using indexing::none;
 
-    export namespace kernel {
+    export template<typename T>
+        void transpose_dense_into(const T* src, T* dst, size_t rows, size_t cols, size_t max_threads = worker_count()) {
+            parallel_for_chunks(rows, 16, [&](size_t row_begin, size_t row_end) {
+                for (size_t i = row_begin; i < row_end; ++i) {
+                    const size_t base = i * cols;
+                    for (size_t j = 0; j < cols; ++j) dst[j * rows + i] = src[base + j];
+                }
+                }, max_threads);
+        }
+
+export template<typename T>
+        std::vector<T> transpose_dense(const T* src, size_t rows, size_t cols, size_t max_threads = worker_count()) {
+            std::vector<T> dst(rows * cols);
+            transpose_dense_into(src, dst.data(), rows, cols, max_threads);
+            return dst;
+        }
+
+
+export namespace kernel {
         inline size_t parse_cache_size_bytes(const std::string& raw_value) {
             if (raw_value.empty()) return 0;
             size_t numeric = 0;
@@ -1370,23 +1388,6 @@ export namespace kernel {
         }
 
         template<typename T>
-        void transpose_dense_into(const T* src, T* dst, size_t rows, size_t cols, size_t max_threads = worker_count()) {
-            parallel_for_chunks(rows, 16, [&](size_t row_begin, size_t row_end) {
-                for (size_t i = row_begin; i < row_end; ++i) {
-                    const size_t base = i * cols;
-                    for (size_t j = 0; j < cols; ++j) dst[j * rows + i] = src[base + j];
-                }
-                }, max_threads);
-        }
-
-        template<typename T>
-        std::vector<T> transpose_dense(const T* src, size_t rows, size_t cols, size_t max_threads = worker_count()) {
-            std::vector<T> dst(rows * cols);
-            transpose_dense_into(src, dst.data(), rows, cols, max_threads);
-            return dst;
-        }
-
-        template<typename T>
         void dense_add(const T* lhs, const T* rhs, T* out, size_t n) {
             dense_binary_apply(lhs, rhs, out, n,
                 [](auto lhs_vec, auto rhs_vec) { return SimdTraits<T>::add(lhs_vec, rhs_vec); },
@@ -1790,8 +1791,6 @@ export namespace kernel {
     export using kernel::ScalarExpr;
     export using kernel::dense_blocked_matmul;
     export using kernel::dense_matmul_dispatch;
-    export using kernel::transpose_dense;
-    export using kernel::transpose_dense_into;
 
     // ==================== 2. CSR 稀疏矩阵 ====================
     export template<NumericType T>
