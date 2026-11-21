@@ -772,6 +772,36 @@ void test_errstats_and_surrogate() {
     aver::verify(profile._fvaluem.size() == 7, "libcmaes::errstats profile_likelihood samples");
     aver::verify(profile._xm.shape[0] == 7 && profile._xm.shape[1] == 2, "libcmaes::errstats profile points");
 }
+void test_ranking_svm() {
+    log_title("wheel-native RankingSVM");
+    libcmaes::dMat points(std::vector<std::size_t>{ 2, 4 }, 0.0);
+    const double coordinates[4][2] = { {3.0, 3.0}, {2.0, 2.0}, {1.0, 1.0}, {0.0, 0.0} };
+    for (std::size_t column = 0; column < 4; ++column) {
+        points.dense_data[0 * 4 + column] = coordinates[column][0];
+        points.dense_data[1 * 4 + column] = coordinates[column][1];
+    }
+    libcmaes::dVec mean(std::vector<std::size_t>{ 2 }, 0.0);
+    libcmaes::dMat covariance(std::vector<std::size_t>{ 2, 2 }, 0.0);
+    covariance.dense_data[0] = 1.0;
+    covariance.dense_data[3] = 1.0;
+
+    libcmaes::RankingSVM<libcmaes::RBFKernel> ranker;
+    ranker.train(points, 2000, covariance, mean);
+    libcmaes::dMat test = points;
+    libcmaes::dMat train = points;
+    libcmaes::dVec fit;
+    ranker.predict(fit, test, train, covariance, mean);
+    aver::verify(fit.size() == 4, "RankingSVM predict size");
+    libcmaes::dVec reference(std::vector<std::size_t>{ 4 }, 0.0);
+    reference.dense_data[0] = 9.0;
+    reference.dense_data[1] = 6.0;
+    reference.dense_data[2] = 3.0;
+    reference.dense_data[3] = 0.0;
+    libcmaes::dMat test_error = points;
+    libcmaes::dMat train_error = points;
+    const double error = ranker.error(test_error, train_error, reference, covariance, mean);
+    aver::verify(error >= 0.0 && error <= 0.5, "RankingSVM ranking error");
+}
 int main() {
     utils::console("===== libcmaes -> np::Mat port test suite =====\n").wait();
 
@@ -793,6 +823,7 @@ int main() {
     test_genopheno_and_direct_optimizer();
     test_manual_ask_tell();
     test_contour_and_pli();
+    test_ranking_svm();
     test_errstats_and_surrogate();
 
     utils::console("\n===== ALL CMA-ES TESTS PASSED =====\n").wait();

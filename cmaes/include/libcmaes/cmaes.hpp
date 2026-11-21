@@ -11,6 +11,8 @@
 #include <libcmaes/llogging.h>
 #include <libcmaes/errstats.h>
 #include <libcmaes/surrogatestrategy.h>
+#include <libcmaes/surrogates/rankingsvm.hpp>
+#include <libcmaes/surrogates/rsvm_surr_strategy.hpp>
 
 export namespace cma = libcmaes;
 

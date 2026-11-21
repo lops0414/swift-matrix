@@ -83,7 +83,7 @@ public:
     void set_train_func(CSurrFunc function) { _train = std::move(function); }
     void set_predict_func(SurrFunc function) { _predict = std::move(function); }
 
-private:
+protected:
     static bool solve(std::vector<double> matrix, std::vector<double> rhs,
         std::size_t n, std::vector<double>& solution) {
         for (std::size_t column = 0; column < n; ++column) {
