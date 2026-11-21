@@ -184,12 +184,19 @@ export inline SelfAdjointEigenResult eigen_selfadjoint_exact(const Matrix& input
             const double c2 = d11 * d11;
             const double b2 = s10 * s10;
             double v0 = 0.0, v1 = 0.0;
-            if (a2 > c2) { v0 = -s10; v1 = d00; const double inv = 1.0 / std::sqrt(a2 + b2); v0 *= inv; v1 *= inv; }
+            const bool upper_branch = a2 > c2;
+            if (upper_branch) { v0 = -s10; v1 = d00; const double inv = 1.0 / std::sqrt(a2 + b2); v0 *= inv; v1 *= inv; }
             else { v0 = -d11; v1 = s10; const double inv = 1.0 / std::sqrt(c2 + b2); v0 *= inv; v1 *= inv; }
             result.vectors.dense_data[1] = v0;
             result.vectors.dense_data[3] = v1;
-            result.vectors.dense_data[0] = -v1;
-            result.vectors.dense_data[2] = v0;
+            if (upper_branch) {
+                result.vectors.dense_data[0] = v1;
+                result.vectors.dense_data[2] = -v0;
+            }
+            else {
+                result.vectors.dense_data[0] = -v1;
+                result.vectors.dense_data[2] = v0;
+            }
         }
         return result;
     }
