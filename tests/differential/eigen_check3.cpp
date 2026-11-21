@@ -7,7 +7,7 @@ int main() {
     const double values[n * n] = { 4, 1, 2, 1, 3, 0.5, 2, 0.5, 1 };
     for (int i = 0; i < n * n; ++i) a.dense_data[i] = values[i];
     auto e = np::eigen_selfadjoint_exact(a);
-    std::printf("Q^T Q:\n");
+    std::printf("V:\n"); for(int r=0;r<n;++r){ for(int c=0;c<n;++c) std::printf("%.17g ", e.vectors.dense_data[r*n+c]); std::printf("\\n"); } std::printf("Q^T Q:\n");
     for (int r = 0; r < n; ++r) {
         for (int c = 0; c < n; ++c) {
             double value = 0.0;

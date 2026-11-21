@@ -98,8 +98,8 @@ inline void tridiagonal_qr_step(std::vector<double>& diag, std::vector<double>& 
         for (std::size_t row = 0; row < n; ++row) {
             const double q0 = at(q, row, k);
             const double q1 = at(q, row, k + 1);
-            set_at(q, row, k, rot.c * q0 - rot.s * q1);
-            set_at(q, row, k + 1, rot.s * q0 + rot.c * q1);
+            set_at(q, row, k, rot.c * q0 + rot.s * q1);
+            set_at(q, row, k + 1, -rot.s * q0 + rot.c * q1);
         }
     }
 }
@@ -167,25 +167,27 @@ export inline SelfAdjointEigenResult eigen_selfadjoint_exact(const Matrix& input
         const std::size_t m = n - i - 1;
         std::vector<double> tail(m);
         for (std::size_t r = 0; r < m; ++r) tail[r] = selfadjoint_impl::at(a, i + 1 + r, i);
-        double tail_sq = 0.0;
-        for (std::size_t r = 1; r < m; ++r) tail_sq += tail[r] * tail[r];
-        const double c0 = tail[0];
+        double norm_sq = 0.0;
+        for (std::size_t r = 0; r < m; ++r) norm_sq += tail[r] * tail[r];
         double beta = 0.0;
         double tau = 0.0;
         std::vector<double> essential(m, 0.0);
-        if (tail_sq <= std::numeric_limits<double>::min() && c0 == 0.0) {
-            beta = c0;
+        if (norm_sq <= std::numeric_limits<double>::min()) {
+            beta = tail[0];
             tau = 0.0;
+            essential[0] = 1.0;
         }
         else {
-            beta = std::sqrt(c0 * c0 + tail_sq);
-            if (c0 >= 0.0) beta = -beta;
-            essential[0] = 1.0;
-            for (std::size_t r = 1; r < m; ++r) essential[r] = tail[r] / (c0 - beta);
-            tau = (beta - c0) / beta;
+            const double norm = std::sqrt(norm_sq);
+            beta = tail[0] >= 0.0 ? -norm : norm;
+            essential = tail;
+            essential[0] -= beta;
+            double vnorm_sq = 0.0;
+            for (double value : essential) vnorm_sq += value * value;
+            tau = 2.0 / vnorm_sq;
         }
 
-        // A <- H A H on the trailing submatrix.
+// A <- H A H on the trailing submatrix.
         std::vector<double> left(m, 0.0);
         for (std::size_t r = 0; r < m; ++r) {
             double value = 0.0;
@@ -210,17 +212,17 @@ export inline SelfAdjointEigenResult eigen_selfadjoint_exact(const Matrix& input
             selfadjoint_impl::set_at(a, i, i + 1 + r, 0.0);
         }
 
-        // Q <- Q H.
-        std::vector<double> qleft(m, 0.0);
-        for (std::size_t r = 0; r < m; ++r) {
+        // Q <- Q H. H acts on columns i+1..n-1, but every row of Q.
+        std::vector<double> qleft(n, 0.0);
+        for (std::size_t row = 0; row < n; ++row) {
             double value = 0.0;
-            for (std::size_t c = 0; c < m; ++c) value += selfadjoint_impl::at(q, i + 1 + r, i + 1 + c) * essential[c];
-            qleft[r] = value;
+            for (std::size_t c = 0; c < m; ++c) value += selfadjoint_impl::at(q, row, i + 1 + c) * essential[c];
+            qleft[row] = value;
         }
-        for (std::size_t r = 0; r < m; ++r) {
+        for (std::size_t row = 0; row < n; ++row) {
             for (std::size_t c = 0; c < m; ++c) {
-                const double old = selfadjoint_impl::at(q, i + 1 + r, i + 1 + c);
-                selfadjoint_impl::set_at(q, i + 1 + r, i + 1 + c, old - tau * qleft[r] * essential[c]);
+                const double old = selfadjoint_impl::at(q, row, i + 1 + c);
+                selfadjoint_impl::set_at(q, row, i + 1 + c, old - tau * qleft[row] * essential[c]);
             }
         }
     }
@@ -229,7 +231,10 @@ export inline SelfAdjointEigenResult eigen_selfadjoint_exact(const Matrix& input
     std::vector<double> subdiag(n > 0 ? n - 1 : 0, 0.0);
     for (std::size_t i = 0; i < n; ++i) diag[i] = selfadjoint_impl::at(a, i, i);
     for (std::size_t i = 0; i + 1 < n; ++i) subdiag[i] = selfadjoint_impl::at(a, i + 1, i);
-    selfadjoint_impl::compute_tridiagonal_eigen(diag, subdiag, q, n);
+selfadjoint_impl::compute_tridiagonal_eigen(diag, subdiag, q, n);
+    for (std::size_t i = 0; i < n; ++i) result.values.dense_data[i] = diag[i] * scale;
+    result.vectors = q;
+    return result;
     for (std::size_t i = 0; i < n; ++i) result.values.dense_data[i] = diag[i] * scale;
     result.vectors = q;
     return result;
