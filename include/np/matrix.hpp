@@ -1061,6 +1061,27 @@ export template<CompareKind Kind>
         };
 
 
+export struct AddOp {
+            template<typename T>
+            static T apply(const T& lhs, const T& rhs) { return lhs + rhs; }
+        };
+
+export struct SubOp {
+            template<typename T>
+            static T apply(const T& lhs, const T& rhs) { return lhs - rhs; }
+        };
+
+export struct MulOp {
+            template<typename T>
+            static T apply(const T& lhs, const T& rhs) { return lhs * rhs; }
+        };
+
+export struct DivOp {
+            template<typename T>
+            static T apply(const T& lhs, const T& rhs) { return lhs / rhs; }
+        };
+
+
 export namespace kernel {
         template<NumericType T, typename VecOp, typename ScalarOp>
         void dense_binary_apply(const T* lhs, const T* rhs, T* out, size_t n, VecOp vec_op, ScalarOp scalar_op) {
@@ -1492,26 +1513,6 @@ export namespace kernel {
             dense_blocked_matmul(a, b_transposed.data(), c, m, n, p, tuning);
         }
 
-        struct AddOp {
-            template<typename T>
-            static T apply(const T& lhs, const T& rhs) { return lhs + rhs; }
-        };
-
-        struct SubOp {
-            template<typename T>
-            static T apply(const T& lhs, const T& rhs) { return lhs - rhs; }
-        };
-
-        struct MulOp {
-            template<typename T>
-            static T apply(const T& lhs, const T& rhs) { return lhs * rhs; }
-        };
-
-        struct DivOp {
-            template<typename T>
-            static T apply(const T& lhs, const T& rhs) { return lhs / rhs; }
-        };
-
         template<NumericType T, typename Op>
         struct dense_expr_kernel {
             static bool binary(const T*, const T*, T*, size_t) { return false; }
@@ -1772,21 +1773,17 @@ export namespace kernel {
 
     } // namespace kernel
 
-    export using kernel::AddOp;
     export using kernel::BinaryExpr;
     export using kernel::BoolBinaryExpr;
     export using kernel::BoolLeftScalarExpr;
     export using kernel::BoolScalarExpr;
     export using kernel::BoolUnaryExpr;
-    export using kernel::DivOp;
     export using kernel::LeftScalarExpr;
     export using kernel::LogicalAndOp;
     export using kernel::LogicalNotOp;
     export using kernel::LogicalOrOp;
     export using kernel::LogicalXorOp;
-    export using kernel::MulOp;
     export using kernel::ScalarExpr;
-    export using kernel::SubOp;
     export using kernel::dense_blocked_matmul;
     export using kernel::dense_expr_kernel;
     export using kernel::dense_matmul_dispatch;
