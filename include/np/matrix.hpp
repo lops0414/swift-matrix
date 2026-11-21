@@ -1131,6 +1131,27 @@ export template<typename Expr>
         }
 
 
+export struct LogicalAndOp {
+            template<typename T>
+            static bool apply(const T& lhs, const T& rhs) { return static_cast<bool>(lhs) && static_cast<bool>(rhs); }
+        };
+
+export struct LogicalOrOp {
+            template<typename T>
+            static bool apply(const T& lhs, const T& rhs) { return static_cast<bool>(lhs) || static_cast<bool>(rhs); }
+        };
+
+export struct LogicalXorOp {
+            template<typename T>
+            static bool apply(const T& lhs, const T& rhs) { return static_cast<bool>(lhs) != static_cast<bool>(rhs); }
+        };
+
+export struct LogicalNotOp {
+            template<typename T>
+            static bool apply(const T& value) { return !static_cast<bool>(value); }
+        };
+
+
 export namespace kernel {
         template<NumericType T, typename VecOp, typename ScalarOp>
         void dense_binary_apply(const T* lhs, const T* rhs, T* out, size_t n, VecOp vec_op, ScalarOp scalar_op) {
@@ -1562,26 +1583,6 @@ export namespace kernel {
             dense_blocked_matmul(a, b_transposed.data(), c, m, n, p, tuning);
         }
 
-        struct LogicalAndOp {
-            template<typename T>
-            static bool apply(const T& lhs, const T& rhs) { return static_cast<bool>(lhs) && static_cast<bool>(rhs); }
-        };
-
-        struct LogicalOrOp {
-            template<typename T>
-            static bool apply(const T& lhs, const T& rhs) { return static_cast<bool>(lhs) || static_cast<bool>(rhs); }
-        };
-
-        struct LogicalXorOp {
-            template<typename T>
-            static bool apply(const T& lhs, const T& rhs) { return static_cast<bool>(lhs) != static_cast<bool>(rhs); }
-        };
-
-        struct LogicalNotOp {
-            template<typename T>
-            static bool apply(const T& value) { return !static_cast<bool>(value); }
-        };
-
         template<LazyArrayExpr Lhs, LazyArrayExpr Rhs, typename Op>
         class BinaryExpr {
         public:
@@ -1787,10 +1788,6 @@ export namespace kernel {
     export using kernel::BoolScalarExpr;
     export using kernel::BoolUnaryExpr;
     export using kernel::LeftScalarExpr;
-    export using kernel::LogicalAndOp;
-    export using kernel::LogicalNotOp;
-    export using kernel::LogicalOrOp;
-    export using kernel::LogicalXorOp;
     export using kernel::ScalarExpr;
     export using kernel::dense_blocked_matmul;
     export using kernel::dense_matmul_dispatch;
