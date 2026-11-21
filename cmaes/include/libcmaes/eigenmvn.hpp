@@ -14,12 +14,13 @@ export class EigenMultivariateNormal {
 public:
     explicit EigenMultivariateNormal(const bool& use_cholesky = false,
         const uint64_t& seed = std::mt19937::default_seed)
-        : _use_cholesky(use_cholesky), _rng(static_cast<uint32_t>(seed)) {}
+        : _use_cholesky(use_cholesky) { shared_rng().seed(static_cast<uint32_t>(seed)); }
 
     EigenMultivariateNormal(const dVec& mean, const dMat& covar,
         const bool& use_cholesky = false,
         const uint64_t& seed = std::mt19937::default_seed)
-        : _use_cholesky(use_cholesky), _rng(static_cast<uint32_t>(seed)) {
+        : _use_cholesky(use_cholesky) {
+        shared_rng().seed(static_cast<uint32_t>(seed));
         setMean(mean);
         setCovar(covar);
     }
@@ -98,7 +99,7 @@ public:
         dMat result = zero_mat(dimension, count);
         for (int col = 0; col < count; ++col) {
             for (int row = 0; row < dimension; ++row) {
-                mat_at(result, row, col) = _normal(_rng);
+                mat_at(result, row, col) = _normal(shared_rng());
             }
         }
         return result;
@@ -131,7 +132,10 @@ private:
     dMat _covar;
     dMat _transform;
     bool _use_cholesky = false;
-    std::mt19937 _rng;
+    static std::mt19937& shared_rng() {
+        static std::mt19937 engine;
+        return engine;
+    }
     std::normal_distribution<double> _normal{ 0.0, 1.0 };
 };
 
