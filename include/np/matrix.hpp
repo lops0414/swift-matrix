@@ -674,6 +674,37 @@ namespace np {
 
     } // namespace kernel
 
+export struct RNG {
+            std::mt19937 gen{ std::random_device{}() };
+            template<NumericType T> T rand() {
+                if constexpr (std::is_same_v<T, Complex>) {
+                    return Complex(std::uniform_real_distribution<double>(0.0, 1.0)(gen), std::uniform_real_distribution<double>(0.0, 1.0)(gen));
+                }
+                else {
+                    return std::uniform_real_distribution<T>(0, 1)(gen);
+                }
+            }
+            template<NumericType T> T randn() {
+                if constexpr (std::is_same_v<T, Complex>) {
+                    return Complex(std::normal_distribution<double>(0.0, 1.0)(gen), std::normal_distribution<double>(0.0, 1.0)(gen));
+                }
+                else {
+                    return std::normal_distribution<T>(0, 1)(gen);
+                }
+            }
+            template<NumericType T> T randint(T min, T max) {
+                if constexpr (std::is_same_v<T, Complex>) {
+                    return Complex(std::uniform_int_distribution<int>(static_cast<int>(min.real()), static_cast<int>(max.real()) - 1)(gen), 0.0);
+                }
+                else {
+                    return std::uniform_int_distribution<T>(min, max - 1)(gen);
+                }
+            }
+        };
+export inline RNG& global_rng() { static RNG generator; return generator; }
+
+
+
 export {
         // ==================== 4. SIMD 工具与跨平台 Fallback ====================
         template<NumericType T>
@@ -1737,35 +1768,6 @@ export namespace kernel {
             size_t size_cache = 0;
         };
 
-        struct RNG {
-            std::mt19937 gen{ std::random_device{}() };
-            template<NumericType T> T rand() {
-                if constexpr (std::is_same_v<T, Complex>) {
-                    return Complex(std::uniform_real_distribution<double>(0.0, 1.0)(gen), std::uniform_real_distribution<double>(0.0, 1.0)(gen));
-                }
-                else {
-                    return std::uniform_real_distribution<T>(0, 1)(gen);
-                }
-            }
-            template<NumericType T> T randn() {
-                if constexpr (std::is_same_v<T, Complex>) {
-                    return Complex(std::normal_distribution<double>(0.0, 1.0)(gen), std::normal_distribution<double>(0.0, 1.0)(gen));
-                }
-                else {
-                    return std::normal_distribution<T>(0, 1)(gen);
-                }
-            }
-            template<NumericType T> T randint(T min, T max) {
-                if constexpr (std::is_same_v<T, Complex>) {
-                    return Complex(std::uniform_int_distribution<int>(static_cast<int>(min.real()), static_cast<int>(max.real()) - 1)(gen), 0.0);
-                }
-                else {
-                    return std::uniform_int_distribution<T>(min, max - 1)(gen);
-                }
-            }
-        };
-        inline RNG& global_rng() { static RNG generator; return generator; }
-
     } // namespace kernel
 
     export using kernel::AddOp;
@@ -1795,7 +1797,6 @@ export namespace kernel {
     export using kernel::dense_matmul_dispatch;
     export using kernel::dense_expr_ptr_or_null;
     export using kernel::dot_unrolled;
-    export using kernel::global_rng;
     export using kernel::is_mat;
     export using kernel::is_mat_v;
     export using kernel::is_overflow;
