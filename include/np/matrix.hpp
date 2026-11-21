@@ -1034,6 +1034,33 @@ export template<typename Expr>
         };
 
 
+export enum class CompareKind { greater, less, greater_equal, less_equal, equal, not_equal };
+
+export template<CompareKind Kind>
+        struct CompareOp {
+            template<typename Lhs, typename Rhs>
+            static bool apply(const Lhs& lhs, const Rhs& rhs) {
+                if constexpr (requires { lhs <=> rhs; }) {
+                    const auto comparison = lhs <=> rhs;
+                    if constexpr (Kind == CompareKind::greater) return std::is_gt(comparison);
+                    if constexpr (Kind == CompareKind::less) return std::is_lt(comparison);
+                    if constexpr (Kind == CompareKind::greater_equal) return std::is_gteq(comparison);
+                    if constexpr (Kind == CompareKind::less_equal) return std::is_lteq(comparison);
+                    if constexpr (Kind == CompareKind::equal) return std::is_eq(comparison);
+                    return std::is_neq(comparison);
+                }
+                else {
+                    if constexpr (Kind == CompareKind::greater) return lhs > rhs;
+                    if constexpr (Kind == CompareKind::less) return lhs < rhs;
+                    if constexpr (Kind == CompareKind::greater_equal) return lhs >= rhs;
+                    if constexpr (Kind == CompareKind::less_equal) return lhs <= rhs;
+                    if constexpr (Kind == CompareKind::equal) return lhs == rhs;
+                    return lhs != rhs;
+                }
+            }
+        };
+
+
 export namespace kernel {
         template<NumericType T, typename VecOp, typename ScalarOp>
         void dense_binary_apply(const T* lhs, const T* rhs, T* out, size_t n, VecOp vec_op, ScalarOp scalar_op) {
@@ -1526,32 +1553,6 @@ export namespace kernel {
             else return nullptr;
         }
 
-        enum class CompareKind { greater, less, greater_equal, less_equal, equal, not_equal };
-
-        template<CompareKind Kind>
-        struct CompareOp {
-            template<typename Lhs, typename Rhs>
-            static bool apply(const Lhs& lhs, const Rhs& rhs) {
-                if constexpr (requires { lhs <=> rhs; }) {
-                    const auto comparison = lhs <=> rhs;
-                    if constexpr (Kind == CompareKind::greater) return std::is_gt(comparison);
-                    if constexpr (Kind == CompareKind::less) return std::is_lt(comparison);
-                    if constexpr (Kind == CompareKind::greater_equal) return std::is_gteq(comparison);
-                    if constexpr (Kind == CompareKind::less_equal) return std::is_lteq(comparison);
-                    if constexpr (Kind == CompareKind::equal) return std::is_eq(comparison);
-                    return std::is_neq(comparison);
-                }
-                else {
-                    if constexpr (Kind == CompareKind::greater) return lhs > rhs;
-                    if constexpr (Kind == CompareKind::less) return lhs < rhs;
-                    if constexpr (Kind == CompareKind::greater_equal) return lhs >= rhs;
-                    if constexpr (Kind == CompareKind::less_equal) return lhs <= rhs;
-                    if constexpr (Kind == CompareKind::equal) return lhs == rhs;
-                    return lhs != rhs;
-                }
-            }
-        };
-
         struct LogicalAndOp {
             template<typename T>
             static bool apply(const T& lhs, const T& rhs) { return static_cast<bool>(lhs) && static_cast<bool>(rhs); }
@@ -1777,8 +1778,6 @@ export namespace kernel {
     export using kernel::BoolLeftScalarExpr;
     export using kernel::BoolScalarExpr;
     export using kernel::BoolUnaryExpr;
-    export using kernel::CompareKind;
-    export using kernel::CompareOp;
     export using kernel::DivOp;
     export using kernel::LeftScalarExpr;
     export using kernel::LogicalAndOp;
