@@ -987,6 +987,20 @@ struct is_mat<Mat<T>> : std::true_type {};
 export template<typename T>
 inline constexpr bool is_mat_v = is_mat<std::decay_t<T>>::value;
 
+export template<NumericType T> bool _isnan(T val) { return std::is_floating_point_v<T> ? std::isnan(static_cast<double>(val)) : false; }
+export template<NumericType T> bool _isinf(T val) { return std::is_floating_point_v<T> ? std::isinf(static_cast<double>(val)) : false; }
+export template<NumericType T> bool is_overflow(T val) {
+    if constexpr (std::is_same_v<T, Complex>) return abs_value(val) > overflow_threshold;
+    else if constexpr (std::is_unsigned_v<T>) return val > static_cast<T>(overflow_threshold);
+    else return abs_value(val) > overflow_threshold;
+}
+
+export template<typename T>
+struct is_initializer_list : std::false_type {};
+
+template<typename T>
+struct is_initializer_list<std::initializer_list<T>> : std::true_type {};
+
 export namespace kernel {
         template<NumericType T, typename VecOp, typename ScalarOp>
         void dense_binary_apply(const T* lhs, const T* rhs, T* out, size_t n, VecOp vec_op, ScalarOp scalar_op) {
@@ -1418,20 +1432,6 @@ export namespace kernel {
             dense_blocked_matmul(a, b_transposed.data(), c, m, n, p, tuning);
         }
 
-        template<NumericType T> bool _isnan(T val) { return std::is_floating_point_v<T> ? std::isnan(static_cast<double>(val)) : false; }
-        template<NumericType T> bool _isinf(T val) { return std::is_floating_point_v<T> ? std::isinf(static_cast<double>(val)) : false; }
-        template<NumericType T> bool is_overflow(T val) {
-            if constexpr (std::is_same_v<T, Complex>) return abs_value(val) > overflow_threshold;
-            else if constexpr (std::is_unsigned_v<T>) return val > static_cast<T>(overflow_threshold);
-            else return abs_value(val) > overflow_threshold;
-        }
-
-        template<typename T>
-        struct is_initializer_list : std::false_type {};
-
-        template<typename T>
-        struct is_initializer_list<std::initializer_list<T>> : std::true_type {};
-
         template<typename Shape>
         concept ShapeContainer = requires(const std::remove_cvref_t<Shape>&shape_like) {
             typename std::remove_cvref_t<Shape>::value_type;
@@ -1790,14 +1790,11 @@ export namespace kernel {
     export using kernel::ScalarExpr;
     export using kernel::SubOp;
     export using kernel::access_expr_storage;
-    export using kernel::_isinf;
-    export using kernel::_isnan;
     export using kernel::dense_blocked_matmul;
     export using kernel::dense_expr_kernel;
     export using kernel::dense_matmul_dispatch;
     export using kernel::dense_expr_ptr_or_null;
     export using kernel::dot_unrolled;
-    export using kernel::is_overflow;
     export using kernel::make_expr_storage;
     export using kernel::parallel_for_chunks;
     export using kernel::parallel_reduce_chunks;
