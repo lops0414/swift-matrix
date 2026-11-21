@@ -155,6 +155,45 @@ export inline SelfAdjointEigenResult eigen_selfadjoint_exact(const Matrix& input
         return result;
     }
 
+    if (n == 2) {
+        const double a00 = input.dense_data[0];
+        const double a01 = input.dense_data[1];
+        const double a10 = input.dense_data[2];
+        const double a11 = input.dense_data[3];
+        const double shift = (a00 + a11) * 0.5;
+        double s00 = a00 - shift;
+        double s01 = a10;
+        double s10 = a10;
+        double s11 = a11 - shift;
+        double scale = std::max(std::max(std::abs(s00), std::abs(s01)), std::max(std::abs(s10), std::abs(s11)));
+        if (scale > 0.0) { s00 /= scale; s01 /= scale; s10 /= scale; s11 /= scale; }
+        const double t0 = 0.5 * std::sqrt((s00 - s11) * (s00 - s11) + 4.0 * s10 * s10);
+        const double t1 = 0.5 * (s00 + s11);
+        const double root0 = t1 - t0;
+        const double root1 = t1 + t0;
+        result.values.dense_data[0] = root0 * scale + shift;
+        result.values.dense_data[1] = root1 * scale + shift;
+        if ((root1 - root0) <= std::abs(root1) * std::numeric_limits<double>::epsilon()) {
+            result.vectors.dense_data[0] = 1.0; result.vectors.dense_data[1] = 0.0;
+            result.vectors.dense_data[2] = 0.0; result.vectors.dense_data[3] = 1.0;
+        }
+        else {
+            const double d00 = s00 - root1;
+            const double d11 = s11 - root1;
+            const double a2 = d00 * d00;
+            const double c2 = d11 * d11;
+            const double b2 = s10 * s10;
+            double v0 = 0.0, v1 = 0.0;
+            if (a2 > c2) { v0 = -s10; v1 = d00; const double inv = 1.0 / std::sqrt(a2 + b2); v0 *= inv; v1 *= inv; }
+            else { v0 = -d11; v1 = s10; const double inv = 1.0 / std::sqrt(c2 + b2); v0 *= inv; v1 *= inv; }
+            result.vectors.dense_data[1] = v0;
+            result.vectors.dense_data[3] = v1;
+            result.vectors.dense_data[0] = -v1;
+            result.vectors.dense_data[2] = v0;
+        }
+        return result;
+    }
+
     bool diagonal = true;
     for (std::size_t row = 0; row < n && diagonal; ++row) {
         for (std::size_t col = 0; col < n; ++col) {
