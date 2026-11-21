@@ -1001,6 +1001,39 @@ struct is_initializer_list : std::false_type {};
 template<typename T>
 struct is_initializer_list<std::initializer_list<T>> : std::true_type {};
 
+export template<typename Shape>
+        concept ShapeContainer = requires(const std::remove_cvref_t<Shape>&shape_like) {
+            typename std::remove_cvref_t<Shape>::value_type;
+            shape_like.begin();
+            shape_like.end();
+        }&& std::is_integral_v<typename std::remove_cvref_t<Shape>::value_type>
+            && !is_initializer_list<std::remove_cvref_t<Shape>>::value
+            && !is_mat_v<std::remove_cvref_t<Shape>>;
+
+export template<typename Operand>
+        using ExprStorage = std::conditional_t<is_mat_v<Operand>, std::reference_wrapper<const std::decay_t<Operand>>, std::decay_t<Operand>>;
+
+export template<typename Operand>
+        ExprStorage<Operand> make_expr_storage(const Operand& operand) {
+            if constexpr (is_mat_v<Operand>) return std::cref(operand);
+            else return operand;
+        }
+
+export template<typename Storage>
+        decltype(auto) access_expr_storage(const Storage& storage) {
+            if constexpr (requires { storage.get(); }) return storage.get();
+            else return (storage);
+        }
+
+export template<typename Expr>
+        concept LazyArrayExpr = requires(const Expr & expr, size_t idx) {
+            typename Expr::value_type;
+            { expr.size() } -> std::convertible_to<size_t>;
+            { expr.shape_vec() } -> std::same_as<const std::vector<size_t>&>;
+            { expr.eval_at(idx) } -> std::convertible_to<typename Expr::value_type>;
+        };
+
+
 export namespace kernel {
         template<NumericType T, typename VecOp, typename ScalarOp>
         void dense_binary_apply(const T* lhs, const T* rhs, T* out, size_t n, VecOp vec_op, ScalarOp scalar_op) {
@@ -1432,38 +1465,6 @@ export namespace kernel {
             dense_blocked_matmul(a, b_transposed.data(), c, m, n, p, tuning);
         }
 
-        template<typename Shape>
-        concept ShapeContainer = requires(const std::remove_cvref_t<Shape>&shape_like) {
-            typename std::remove_cvref_t<Shape>::value_type;
-            shape_like.begin();
-            shape_like.end();
-        }&& std::is_integral_v<typename std::remove_cvref_t<Shape>::value_type>
-            && !is_initializer_list<std::remove_cvref_t<Shape>>::value
-            && !is_mat_v<std::remove_cvref_t<Shape>>;
-
-        template<typename Operand>
-        using ExprStorage = std::conditional_t<is_mat_v<Operand>, std::reference_wrapper<const std::decay_t<Operand>>, std::decay_t<Operand>>;
-
-        template<typename Operand>
-        ExprStorage<Operand> make_expr_storage(const Operand& operand) {
-            if constexpr (is_mat_v<Operand>) return std::cref(operand);
-            else return operand;
-        }
-
-        template<typename Storage>
-        decltype(auto) access_expr_storage(const Storage& storage) {
-            if constexpr (requires { storage.get(); }) return storage.get();
-            else return (storage);
-        }
-
-        template<typename Expr>
-        concept LazyArrayExpr = requires(const Expr & expr, size_t idx) {
-            typename Expr::value_type;
-            { expr.size() } -> std::convertible_to<size_t>;
-            { expr.shape_vec() } -> std::same_as<const std::vector<size_t>&>;
-            { expr.eval_at(idx) } -> std::convertible_to<typename Expr::value_type>;
-        };
-
         struct AddOp {
             template<typename T>
             static T apply(const T& lhs, const T& rhs) { return lhs + rhs; }
@@ -1779,8 +1780,6 @@ export namespace kernel {
     export using kernel::CompareKind;
     export using kernel::CompareOp;
     export using kernel::DivOp;
-    export using kernel::ExprStorage;
-    export using kernel::LazyArrayExpr;
     export using kernel::LeftScalarExpr;
     export using kernel::LogicalAndOp;
     export using kernel::LogicalNotOp;
@@ -1789,13 +1788,11 @@ export namespace kernel {
     export using kernel::MulOp;
     export using kernel::ScalarExpr;
     export using kernel::SubOp;
-    export using kernel::access_expr_storage;
     export using kernel::dense_blocked_matmul;
     export using kernel::dense_expr_kernel;
     export using kernel::dense_matmul_dispatch;
     export using kernel::dense_expr_ptr_or_null;
     export using kernel::dot_unrolled;
-    export using kernel::make_expr_storage;
     export using kernel::parallel_for_chunks;
     export using kernel::parallel_reduce_chunks;
     export using kernel::transpose_dense;
