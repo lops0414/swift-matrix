@@ -26,7 +26,7 @@ public:
     int optimize(const EvalFunc& evalf, const AskFunc& askf, const TellFunc& tellf) {
         CMASolutions best_run;
         for (int restart = 0; restart < this->_parameters._nrestarts; ++restart) {
-            Base::optimize(evalf, askf, tellf);
+            Base::optimize(evalf, askf, tellf);
             capture_best_solution(best_run);
             lambda_inc();
             reset_search_state();
@@ -53,6 +53,8 @@ protected:
     void reset_search_state() {
         this->_solutions = CMASolutions(this->_parameters);
         this->_niter = 0;
+        std::printf("RESET lambda=%d sigma=%.17g xmean=%.17g %.17g %.17g\n", this->_parameters._lambda, this->_solutions._sigma,
+            this->_solutions._xmean.dense_data[0], this->_solutions._xmean.dense_data[1], this->_solutions._xmean.dense_data[2]);
     }
 
     void capture_best_solution(CMASolutions& best_run) {
