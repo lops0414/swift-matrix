@@ -7,7 +7,7 @@
 - 使用 **C++23** 模块：`import std;`、`export module`、`std::span`、`concept`、`requires`、`constexpr`。
 - 模块接口直接放在 `include/np/*.hpp`，禁止 `modules/` 目录、禁止 `.cppm` 后缀、禁止 `export { #include ... }`、禁止 `NP_MODULE_PARTITION`。
 - 标准库只用 `import std;`；模块路径不得包含标准库头文件。
-- 只显式 `export` 公共 `class`/`struct`/函数/类型别名；内部 kernel 放在公开的 `np::kernel` / `libcmaes::kernel` 实现命名空间，不导出 `detail`。
+- 只显式 `export` 公共 `class`/`struct`/函数/类型别名；不再使用 `np::kernel` / `libcmaes::kernel` / `detail`；实现实体直接位于公开 `np` / `libcmaes`，导出模板只依赖公开实体。
 - 遵循 **RAII**：
   - 禁止裸 `new` / `delete` / `malloc` / `free`；
   - 资源（文件、线程、锁、缓冲）必须由拥有所有权的对象管理，优先 `std::unique_ptr`、`std::vector`、`std::ofstream`、`std::jthread`；

@@ -93,3 +93,9 @@
 4. 迁移 `transpose_*`、`dot_*`；
 5. 迁移 Strassen/blocked matmul 整链；
 6. linalg、libcmaes 最后。
+## 2026-11-21 完成
+
+- `np::kernel` / `libcmaes::kernel` / `detail` 已全部移除。
+- 表达式类、MatExpressionKernel、MatElementwiseKernel、并行/广播/转置/dot/Strassen/blocked matmul 均为公开 `np` 实体。
+- libcmaes 的 `run_strategy` 已提升为公开 `libcmaes::CMARunner`。
+- 三目录消费者 exit 0，`ctest 19/19`。
