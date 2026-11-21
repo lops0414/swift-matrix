@@ -55,6 +55,19 @@ public:
     void set_lambda(double lambda) { _lambda = lambda; }
     const std::vector<double>& coefficients() const { return _alpha; }
 
+    double get_train_error() const { return _train_err; }
+    double get_test_error() const { return _test_err; }
+    void set_auto_nsteps(bool automatic) { _auto_nsteps = automatic; }
+    bool get_auto_nsteps() const { return _auto_nsteps; }
+    double compute_error(const std::vector<Candidate>& test_set, const dMat& covariance) {
+        std::vector<Candidate> predicted = test_set;
+        if (predict(predicted, covariance) != 0) return -1.0;
+        double error = 0.0;
+        for (std::size_t i = 0; i < test_set.size(); ++i) {
+            error += std::abs(predicted[i].get_fvalue() - test_set[i].get_fvalue());
+        }
+        return test_set.empty() ? 0.0 : error / static_cast<double>(test_set.size());
+    }
     bool do_train() const { return true; }
     void set_ftrain(const CSurrFunc& function) { _train = function; }
     void set_fpredict(const SurrFunc& function) { _predict = function; }
@@ -64,7 +77,7 @@ public:
     bool get_exploit() const { return _exploit; }
     void set_train_error(double error) { _train_err = error; }
     void set_test_error(double error) { _test_err = error; }
-    void add_to_training_set(const Candidate& candidate) { _training.push_back(candidate.get_x_dvec()); }
+    void add_to_training_set(const Candidate& candidate) { _tset.push_back(candidate); _training.push_back(candidate.get_x_dvec()); }
     int get_nsteps() const { return _nsteps; }
     void set_nsteps(int steps) { _nsteps = steps; }
     void set_train_func(CSurrFunc function) { _train = std::move(function); }
@@ -119,6 +132,9 @@ private:
     double _test_err = 0.0;
     int _nsteps = 1;
     bool _auto_nsteps = false;
+    std::vector<Candidate> _tset;
+    double _smooth_test_err = 0.5;
+    double _beta_err = 0.2;
 };
 
 } // namespace libcmaes
