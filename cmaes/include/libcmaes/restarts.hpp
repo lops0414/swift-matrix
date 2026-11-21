@@ -26,7 +26,7 @@ public:
     int optimize(const EvalFunc& evalf, const AskFunc& askf, const TellFunc& tellf) {
         CMASolutions best_run;
         for (int restart = 0; restart < this->_parameters._nrestarts; ++restart) {
-            Base::optimize(evalf, askf, tellf);
+            Base::optimize(evalf, askf, tellf);
             capture_best_solution(best_run);
             lambda_inc();
             reset_search_state();
