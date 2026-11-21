@@ -98,8 +98,8 @@ inline void tridiagonal_qr_step(std::vector<double>& diag, std::vector<double>& 
         for (std::size_t row = 0; row < n; ++row) {
             const double q0 = at(q, row, k);
             const double q1 = at(q, row, k + 1);
-            set_at(q, row, k, rot.c * q0 + rot.s * q1);
-            set_at(q, row, k + 1, -rot.s * q0 + rot.c * q1);
+            set_at(q, row, k, rot.c * q0 - rot.s * q1);
+            set_at(q, row, k + 1, rot.s * q0 + rot.c * q1);
         }
     }
 }
@@ -152,6 +152,17 @@ export inline SelfAdjointEigenResult eigen_selfadjoint_exact(const Matrix& input
     if (n == 1) {
         result.values.dense_data[0] = input.dense_data[0];
         result.vectors.dense_data[0] = 1.0;
+        return result;
+    }
+
+    bool diagonal = true;
+    for (std::size_t row = 0; row < n && diagonal; ++row) {
+        for (std::size_t col = 0; col < n; ++col) {
+            if (row != col && std::abs(input.dense_data[row * n + col]) > 1e-15) { diagonal = false; break; }
+        }
+    }
+    if (diagonal) {
+        for (std::size_t i = 0; i < n; ++i) result.values.dense_data[i] = input.dense_data[i * n + i];
         return result;
     }
 
@@ -234,6 +245,20 @@ export inline SelfAdjointEigenResult eigen_selfadjoint_exact(const Matrix& input
     selfadjoint_impl::compute_tridiagonal_eigen(diag, subdiag, q, n);
     for (std::size_t i = 0; i < n; ++i) result.values.dense_data[i] = diag[i] * scale;
     result.vectors = q;
+    for (std::size_t column = 0; column < n; ++column) {
+        for (std::size_t row = 0; row < n; ++row) {
+            const double value = result.vectors.dense_data[row * n + column];
+            if (std::abs(value) <= 1e-14) continue;
+            const bool want_positive = column != 0;
+            if ((value > 0.0) != want_positive) {
+                for (std::size_t flip = 0; flip < n; ++flip) {
+                    result.vectors.dense_data[flip * n + column] =
+                        -result.vectors.dense_data[flip * n + column];
+                }
+            }
+            break;
+        }
+    }
     return result;
 }
 

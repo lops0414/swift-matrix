@@ -8,7 +8,7 @@ int main() {
     mean << 0.0, 0.0;
     sampler.setMean(mean);
     Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic> cov(2, 2);
-    cov << 2.0, 1.0, 1.0, 2.0;
+    cov << 1.3695577361314653, -0.38070832300485768, -0.38070832300485768, 0.98834932025206035;
     sampler.setCovar(cov);
     Eigen::Matrix<double, Eigen::Dynamic, -1> samples = sampler.samples(3, 1.0);
     std::printf("eig %.17g %.17g\n", sampler._eigenSolver.eigenvalues()(0), sampler._eigenSolver.eigenvalues()(1));
