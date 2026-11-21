@@ -3170,8 +3170,8 @@ export template<typename T>
 }
 
 #if defined(NP_REQUIRE_WIDE_SIMD)
-export namespace np::kernel {
-static_assert(SimdTraits<double>::vec_size >= 4,
+export {
+static_assert(np::SimdTraits<double>::vec_size >= 4,
     "np::Mat SIMD backend is narrower than 128-bit AVX: enable NP_SIMD_ARCH=avx2 (or wider) in CMake.");
 }
 #endif
