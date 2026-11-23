@@ -111,6 +111,8 @@ public:
             }
             this->_parameters.set_max_fevals(_max_fevals);
             CMAStrategy<TCovarianceUpdate, TGenoPheno>::optimize(evalf, askf, tellf);
+            std::printf("MAIN restart=%d f=%.17g evals=%d niter=%d status=%d\n", restart,
+                this->_solutions.best_candidate().get_fvalue(), this->_nevals, this->_niter, this->_solutions._run_status);
             budgets[0] += this->_solutions._niter * this->_parameters._lambda;
             Base::capture_best_solution(best_run);
         }
