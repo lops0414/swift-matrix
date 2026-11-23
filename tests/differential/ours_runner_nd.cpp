@@ -11,7 +11,8 @@ int main(int argc, char** argv) {
         double s = 0.0; for (int i = 0; i < n; ++i) s += x[i] * x[i]; return s;
     };
     const int lambda = argc > 5 ? std::atoi(argv[5]) : 20;
-    libcmaes::CMAParameters<> parameters(x0, 0.5, lambda, 12345);
+    const double sigma = argc > 6 ? std::atof(argv[6]) : 0.5;
+    libcmaes::CMAParameters<> parameters(x0, sigma, lambda, 12345);
     parameters.set_max_fevals(1000000);
     parameters.set_max_iter(iterations);
     parameters.set_algo(algorithm);
