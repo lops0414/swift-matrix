@@ -105,6 +105,10 @@ public:
     }
 
     void pre_selection_eval(const dMat& candidates) {
+        std::printf("TSET n=%zu", this->_tset.size());
+        for (std::size_t ti = 0; ti < this->_tset.size() && ti < 5; ++ti)
+            std::printf(" %.17g", this->_tset.at(ti).get_fvalue());
+        std::printf("\n");
         auto& solutions = this->_solutions;
         solutions._candidates.clear();
         for (int col = 0; col < cols(candidates); ++col)

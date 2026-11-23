@@ -80,7 +80,14 @@ public:
     bool get_exploit() const { return _exploit; }
     void set_train_error(double error) { _train_err = error; }
     void set_test_error(double error) { _test_err = error; }
-    void add_to_training_set(const Candidate& candidate) { _tset.push_back(candidate); _training.push_back(candidate.get_x_dvec()); }
+    void add_to_training_set(const Candidate& candidate) {
+        _tset.push_back(candidate);
+        _training.push_back(candidate.get_x_dvec());
+        while (static_cast<int>(_tset.size()) > _l) {
+            _tset.erase(_tset.begin());
+            if (!_training.empty()) _training.erase(_training.begin());
+        }
+    }
     int get_nsteps() const { return _nsteps; }
     void set_nsteps(int steps) { _nsteps = steps; }
     void set_train_func(CSurrFunc function) { _train = std::move(function); }
