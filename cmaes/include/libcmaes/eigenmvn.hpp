@@ -98,7 +98,22 @@ unsigned int peek_rng() const {
         return copy();
     }
 
-    dMat inverse_sqrt() const { return np::inverse_sqrt_symmetric(_covar); }
+    dMat inverse_sqrt() const {
+        const auto eigen = np::eigen_selfadjoint_exact(_covar);
+        const int n = static_cast<int>(eigen.values.size());
+        dMat result(std::vector<std::size_t>{ static_cast<std::size_t>(n), static_cast<std::size_t>(n) }, 0.0);
+        for (int i = 0; i < n; ++i) {
+            for (int j = 0; j < n; ++j) {
+                double value = 0.0;
+                for (int k = 0; k < n; ++k) {
+                    const double scale = 1.0 / std::sqrt(std::max(1e-15, eigen.values.dense_data[k]));
+                    value += eigen.vectors.dense_data[i * n + k] * scale * eigen.vectors.dense_data[j * n + k];
+                }
+                result.dense_data[i * n + j] = value;
+            }
+        }
+        return result;
+    }
     dMat sqrt_operator() const { return np::sqrt_symmetric(_covar); }
 
     const dVec& eigenvalues() const { return _eigenSolver.values; }
