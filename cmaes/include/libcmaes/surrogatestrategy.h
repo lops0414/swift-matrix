@@ -14,7 +14,7 @@ export template <template <class U, class V> class TStrategy,
     class TGenoPheno = GenoPheno<NoBoundStrategy>>
 class SurrogateStrategy : public TStrategy<TCovarianceUpdate, TGenoPheno> {
 public:
-    SurrogateStrategy(FitFunc& func, CMAParameters<TGenoPheno>& parameters)
+    SurrogateStrategy(const FitFunc& func, CMAParameters<TGenoPheno>& parameters)
         : TStrategy<TCovarianceUpdate, TGenoPheno>(func, parameters) {}
 
     int train(const std::vector<Candidate>& candidates, const dMat& covariance) {

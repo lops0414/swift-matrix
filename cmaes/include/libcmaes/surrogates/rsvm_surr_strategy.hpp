@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 #ifndef LIBCMAES_RSVM_SURR_STRATEGY_HPP
 #define LIBCMAES_RSVM_SURR_STRATEGY_HPP
 
@@ -28,8 +28,11 @@ export template <template <class U, class V> class TStrategy,
     class TGenoPheno = GenoPheno<NoBoundStrategy>>
 class RSVMSurrogateStrategy : public SurrogateStrategy<TStrategy, TCovarianceUpdate, TGenoPheno> {
 public:
-    RSVMSurrogateStrategy(FitFunc& func, CMAParameters<TGenoPheno>& parameters)
-        : SurrogateStrategy<TStrategy, TCovarianceUpdate, TGenoPheno>(func, parameters) {
+    RSVMSurrogateStrategy(const FitFunc& func, CMAParameters<TGenoPheno>& parameters)
+        : RSVMSurrogateStrategy(func, parameters, CMASolutions()) {}
+
+    RSVMSurrogateStrategy(const FitFunc& func, CMAParameters<TGenoPheno>& parameters, const CMASolutions& solutions)
+        : SurrogateStrategy<TStrategy, TCovarianceUpdate, TGenoPheno>(func, parameters, solutions) {
         this->set_train_func([this](const std::vector<Candidate>& candidates, const dMat& covariance) {
             if (candidates.empty()) return 0;
             std::vector<Candidate> ordered = candidates;
@@ -62,9 +65,44 @@ public:
             }
             return 0;
         });
+    this->_l = static_cast<int>(std::floor(30.0 * std::sqrt(static_cast<double>(parameters._dim))));
     }
 
     ~RSVMSurrogateStrategy() = default;
+
+    bool do_train() const {
+        return (this->_niter == 0 || this->_niter % this->_nsteps == 0) &&
+            static_cast<int>(this->_tset.size()) >= this->_l;
+    }
+
+    void eval(const dMat& candidates, const dMat& phenocandidates) {
+        if (!this->_exploit || this->_niter % this->_nsteps == 0 ||
+            static_cast<int>(this->_tset.size()) < this->_l) {
+            TStrategy<TCovarianceUpdate, TGenoPheno>::eval(candidates, phenocandidates);
+            for (int i = 0; i < static_cast<int>(this->_solutions.size()); ++i)
+                this->add_to_training_set(this->_solutions._candidates.at(static_cast<std::size_t>(i)));
+        }
+        else {
+            for (int col = 0; col < cols(candidates); ++col) {
+                this->_solutions._candidates.at(static_cast<std::size_t>(col)).set_x(column(candidates, col));
+            }
+            this->predict(this->_solutions._candidates, this->_solutions._csqinv);
+        }
+    }
+
+    void tell() {
+        TStrategy<TCovarianceUpdate, TGenoPheno>::tell();
+        if (do_train()) {
+            this->train(this->_tset, this->_solutions._csqinv);
+        }
+    }
+
+    int optimize() {
+        return TStrategy<TCovarianceUpdate, TGenoPheno>::optimize(
+            [this](const dMat& candidates, const dMat& phenocandidates) { this->eval(candidates, phenocandidates); },
+            [this]() { return this->ask(); },
+            [this]() { this->tell(); });
+    }
 
     RankingSVM<RBFKernel> _rsvm;
     int _rsvm_iter = 1000000;
