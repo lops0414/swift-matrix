@@ -16,5 +16,7 @@ int main() {
         for (int c = 0; c < 3; ++c) std::printf("%.17g ", v(r, c));
         std::printf("\n");
     }
+    const auto s = sampler.samples(11, 1.0);
+    for (int c = 0; c < s.cols(); ++c) std::printf("S %d %.17g %.17g %.17g\n", c, s(0,c), s(1,c), s(2,c));
     return 0;
 }

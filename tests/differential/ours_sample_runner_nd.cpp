@@ -17,5 +17,7 @@ int main() {
         for (int c = 0; c < 3; ++c) std::printf("%.17g ", v.dense_data[r * 3 + c]);
         std::printf("\n");
     }
+    const auto s = sampler.samples(11, 1.0);
+    for (int c = 0; c < 11; ++c) std::printf("S %d %.17g %.17g %.17g\n", c, s.dense_data[c], s.dense_data[11 + c], s.dense_data[22 + c]);
     return 0;
 }
