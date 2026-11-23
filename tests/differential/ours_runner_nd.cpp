@@ -29,5 +29,6 @@ int main(int argc, char** argv) {
     const auto& xm = solutions._xmean;
     std::printf("XM %.17g %.17g %.17g SIG %.17g RNGEND %u\n", xm.dense_data[0], xm.dense_data[1], xm.dense_data[2], solutions._sigma,
         libcmaes::EigenMultivariateNormal::peek_shared_rng());
+    std::printf("SCOUNT %d\\n", libcmaes::EigenMultivariateNormal::sample_call_count());
     return 0;
 }

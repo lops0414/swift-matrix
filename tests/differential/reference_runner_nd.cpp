@@ -32,5 +32,6 @@ int main(int argc, char** argv) {
     const auto xm = solutions.xmean();
     auto rngcopy = Eigen::internal::scalar_normal_dist_op<double>::rng;
     std::printf("XM %.17g %.17g %.17g SIG %.17g RNGEND %u\n", xm(0), xm(1), xm(2), solutions.sigma(), rngcopy());
+    std::printf("SCOUNT %d\\n", Eigen::EigenMultivariateNormal<double>::sample_calls);
     return 0;
 }

@@ -56,6 +56,7 @@ public:
     }
 
     dMat samples(int nn, double factor) {
+        ++sample_call_count();
         const int dimension = rows(_mean);
         const dMat standard = standard_normal(dimension, nn);
         dMat result = matmul(_transform, standard);
@@ -162,6 +163,9 @@ private:
         normal_cache_flag() = true;
         return radius * std::cos(theta);
     }
+
+    public:
+    static int& sample_call_count() { static int value = 0; return value; }
 
     static bool& normal_cache_flag() { static bool value = false; return value; }
     static double& normal_cache_value() { static double value = 0.0; return value; }
