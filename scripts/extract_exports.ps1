@@ -28,7 +28,7 @@ while (($idx = $text.IndexOf('export', $idx)) -ge 0) {
     $s = $s.TrimStart()
     $s = $s -replace '^(inline|constexpr|static)\s+', ''
     $s = $s.TrimStart()
-    if ($s -match '^namespace\s+([A-Za-z_]\w*)') { [void]$entities.Add($Matches[1]); $idx += 6; continue }
+    if ($s -match '^namespace\s+(?:np::)?([A-Za-z_]\w*)') { [void]$entities.Add($Matches[1]); $idx += 6; continue }
     if ($s -match '^(?:extern\s+)?template\b') { $idx += 6; continue } # explicit instantiation
     if ($s -match '^(struct|class|enum\s+class|enum|using)\s+(?:alignas\([^)]*\)\s+)?([A-Za-z_]\w*)') {
         [void]$entities.Add($Matches[2]); $idx += 6; continue
