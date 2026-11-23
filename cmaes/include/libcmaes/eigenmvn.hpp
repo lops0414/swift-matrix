@@ -103,6 +103,8 @@ unsigned int peek_rng() const {
 
     const dVec& eigenvalues() const { return _eigenSolver.values; }
     const dMat& eigenvectors() const { return _eigenSolver.vectors; }
+    const dVec& mean() const { return _mean; }
+
     const dMat& transform() const { return _transform; }
     const dMat& covar() const { return _covar; }
 
