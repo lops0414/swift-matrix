@@ -104,7 +104,7 @@ unsigned int peek_rng() const {
         dMat result = zero_mat(dimension, count);
         for (int col = 0; col < count; ++col) {
             for (int row = 0; row < dimension; ++row) {
-                mat_at(result, row, col) = _normal(shared_rng());
+                mat_at(result, row, col) = next_normal();
             }
         }
         return result;
@@ -141,7 +141,25 @@ private:
         static std::mt19937 engine;
         return engine;
     }
-    std::normal_distribution<double> _normal{ 0.0, 1.0 };
+    double next_normal() {
+        if (_has_normal_cache) {
+            _has_normal_cache = false;
+            return _normal_cache;
+        }
+        std::uniform_real_distribution<double> uniform(0.0, 1.0);
+        double u1 = uniform(shared_rng());
+        while (u1 <= 0.0) u1 = uniform(shared_rng());
+        const double u2 = uniform(shared_rng());
+        const double radius = std::sqrt(-2.0 * std::log(u1));
+        constexpr double two_pi = 6.283185307179586476925286766559;
+        const double theta = two_pi * u2;
+        _normal_cache = radius * std::sin(theta);
+        _has_normal_cache = true;
+        return radius * std::cos(theta);
+    }
+
+    bool _has_normal_cache = false;
+    double _normal_cache = 0.0;
 };
 
 } // namespace libcmaes
