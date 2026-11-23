@@ -31,5 +31,6 @@ int main(int argc, char** argv) {
         libcmaes::EigenMultivariateNormal::peek_shared_rng());
     std::printf("SCOUNT %d\\n", libcmaes::EigenMultivariateNormal::sample_call_count());
     std::printf("NCOUNT %d\\n", libcmaes::EigenMultivariateNormal::normal_call_count());
+    std::printf("CACHE %d %.17g\\n", libcmaes::EigenMultivariateNormal::normal_cache_flag() ? 1 : 0, libcmaes::EigenMultivariateNormal::normal_cache_value());
     return 0;
 }

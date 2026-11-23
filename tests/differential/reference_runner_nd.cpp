@@ -33,5 +33,7 @@ int main(int argc, char** argv) {
     auto rngcopy = Eigen::internal::scalar_normal_dist_op<double>::rng;
     std::printf("XM %.17g %.17g %.17g SIG %.17g RNGEND %u\n", xm(0), xm(1), xm(2), solutions.sigma(), rngcopy());
     std::printf("SCOUNT %d\\n", Eigen::EigenMultivariateNormal<double>::sample_calls);
+    std::printf("NCOUNT %d\\n", Eigen::internal::scalar_normal_dist_op<double>::normal_calls);
+    std::printf("CACHE %d %.17g\\n", Eigen::internal::scalar_normal_dist_op<double>::has_cache ? 1 : 0, (double)Eigen::internal::scalar_normal_dist_op<double>::cached);
     return 0;
 }
