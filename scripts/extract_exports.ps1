@@ -20,8 +20,9 @@ function Skip-Template([string]$s) {
 $entities = New-Object System.Collections.Generic.HashSet[string]
 $idx = 0
 while (($idx = $text.IndexOf('export', $idx)) -ge 0) {
-    $before = if ($idx -gt 0) { $text[$idx - 1] } else { "`n" }
-    if (-not [char]::IsWhiteSpace($before)) { $idx += 6; continue }
+    $lineStart = $idx
+    while ($lineStart -gt 0 -and ($text[$lineStart - 1] -eq ' ' -or $text[$lineStart - 1] -eq "`t")) { --$lineStart }
+    if ($lineStart -gt 0 -and $text[$lineStart - 1] -ne "`n") { $idx += 6; continue }
     $s = $text.Substring($idx + 6)
     $s = Skip-Template $s
     $s = $s.TrimStart()
@@ -42,7 +43,10 @@ while (($idx = $text.IndexOf('export', $idx)) -ge 0) {
     }
     if ($paren -gt 0) {
         $head = $s.Substring(0, $paren).TrimEnd()
-        if ($head -match '([A-Za-z_]\w*)\s*$') { [void]$entities.Add($Matches[1]) }
+        if ($head -match '([A-Za-z_]\w*)\s*$') {
+            $name = $Matches[1]
+            if ($name -notin @('decltype','requires','np','operator','return','sizeof','noexcept','auto','eval','avx2')) { [void]$entities.Add($name) }
+        }
     }
     $idx += 6
 }
