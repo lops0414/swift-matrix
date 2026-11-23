@@ -15,16 +15,9 @@
 #include <np/compat/random.hpp>
 #include <np/compat/polynomial.hpp>
 #include <np/compat/extras.hpp>
-#include <np/compat/extras2.hpp>
-#include <np/compat/random_extra.hpp>
-#include <np/compat/extras3.hpp>
-#include <np/compat/extras4.hpp>
-#include <np/compat/extras5.hpp>
-#include <np/compat/extras6.hpp>
 #include <np/compat/view_algorithms.hpp>
 #include <np/compat/view_manipulation.hpp>
 #include <np/compat/view_linalg.hpp>
 #include <np/compat/view_fft_poly.hpp>
-#include <np/compat/view_extras.hpp>
 
 #endif // NP_COMPAT_HPP

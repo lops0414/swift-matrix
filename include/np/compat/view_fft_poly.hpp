@@ -8,7 +8,7 @@
 #endif
 #include <np/compat/fft.hpp>
 #include <np/compat/polynomial.hpp>
-#include <np/compat/random_extra.hpp>
+#include <np/compat/extras.hpp>
 
 
 export namespace np::compat {
