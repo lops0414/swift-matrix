@@ -1065,10 +1065,66 @@ export struct DivOp {
         };
 
 
-export template<NumericType T> void dense_add(const T*, const T*, T*, size_t);
-export template<NumericType T> void dense_sub(const T*, const T*, T*, size_t);
-export template<NumericType T> void dense_mul(const T*, const T*, T*, size_t);
-export template<NumericType T> void dense_div(const T*, const T*, T*, size_t);
+    export struct MatElementwiseKernel {
+        template <NumericType T, class VecOp, class ScalarOp>
+        static void apply(const T* lhs, const T* rhs, T* out, size_t n, VecOp vec_op, ScalarOp scalar_op) {
+            using traits = SimdTraits<T>;
+            size_t i = 0;
+            if constexpr (traits::vec_size > 1) {
+                const size_t vector_end = (n / traits::vec_size) * traits::vec_size;
+                for (; i < vector_end; i += traits::vec_size) {
+                    traits::storeu(out + i, vec_op(traits::loadu(lhs + i), traits::loadu(rhs + i)));
+                }
+            }
+            for (; i < n; ++i) out[i] = scalar_op(lhs[i], rhs[i]);
+        }
+        template <NumericType T>
+        static void add(const T* lhs, const T* rhs, T* out, size_t n) {
+            apply(lhs, rhs, out, n,
+                [](auto a, auto b) { return SimdTraits<T>::add(a, b); },
+                [](const T& a, const T& b) { return a + b; });
+        }
+        template <NumericType T>
+        static void sub(const T* lhs, const T* rhs, T* out, size_t n) {
+            apply(lhs, rhs, out, n,
+                [](auto a, auto b) { return SimdTraits<T>::sub(a, b); },
+                [](const T& a, const T& b) { return a - b; });
+        }
+        template <NumericType T>
+        static void mul(const T* lhs, const T* rhs, T* out, size_t n) {
+            apply(lhs, rhs, out, n,
+                [](auto a, auto b) { return SimdTraits<T>::mul(a, b); },
+                [](const T& a, const T& b) { return a * b; });
+        }
+        template <NumericType T>
+        static void div(const T* lhs, const T* rhs, T* out, size_t n) {
+            apply(lhs, rhs, out, n,
+                [](auto a, auto b) { return SimdTraits<T>::div(a, b); },
+                [](const T& a, const T& b) { return a / b; });
+        }
+        template <NumericType T>
+        static void add_scalar(const T* s, T v, T* o, size_t n) { for (size_t i=0;i<n;++i) o[i]=s[i]+v; }
+        template <NumericType T>
+        static void sub_scalar(const T* s, T v, T* o, size_t n) { for (size_t i=0;i<n;++i) o[i]=s[i]-v; }
+        template <NumericType T>
+        static void mul_scalar(const T* s, T v, T* o, size_t n) { for (size_t i=0;i<n;++i) o[i]=s[i]*v; }
+        template <NumericType T>
+        static void div_scalar(const T* s, T v, T* o, size_t n) { for (size_t i=0;i<n;++i) o[i]=s[i]/v; }
+        template <NumericType T>
+        static void left_sub_scalar(T v, const T* s, T* o, size_t n) { for (size_t i=0;i<n;++i) o[i]=v-s[i]; }
+        template <NumericType T>
+        static void left_div_scalar(T v, const T* s, T* o, size_t n) { for (size_t i=0;i<n;++i) o[i]=v/s[i]; }
+        template <NumericType T>
+        static void add_scalar_inplace(T* d, T v, size_t n) { for (size_t i=0;i<n;++i) d[i]+=v; }
+        template <NumericType T>
+        static void sub_scalar_inplace(T* d, T v, size_t n) { for (size_t i=0;i<n;++i) d[i]-=v; }
+        template <NumericType T>
+        static void mul_scalar_inplace(T* d, T v, size_t n) { for (size_t i=0;i<n;++i) d[i]*=v; }
+        template <NumericType T>
+        static void div_scalar_inplace(T* d, T v, size_t n) { for (size_t i=0;i<n;++i) d[i]/=v; }
+        template <NumericType T, class Op>
+        static void scalar_apply(const T* s, T* o, size_t n, Op op) { for (size_t i=0;i<n;++i) o[i]=op(s[i]); }
+    };
 export template<NumericType T> void dense_add_scalar(const T*, T, T*, size_t);
 export template<NumericType T> void dense_sub_scalar(const T*, T, T*, size_t);
 export template<NumericType T> void dense_mul_scalar(const T*, T, T*, size_t);
@@ -1084,25 +1140,25 @@ struct MatExpressionKernel {
 };
 template<NumericType T>
 struct MatExpressionKernel<T, AddOp> {
-    static bool binary(const T* l, const T* r, T* o, size_t n) { dense_add(l,r,o,n); return true; }
+    static bool binary(const T* l, const T* r, T* o, size_t n) { MatElementwiseKernel::add(l,r,o,n); return true; }
     static bool scalar(const T* s, T v, T* o, size_t n) { dense_add_scalar(s,v,o,n); return true; }
     static bool left_scalar(const T* s, T v, T* o, size_t n) { dense_add_scalar(s,v,o,n); return true; }
 };
 template<NumericType T>
 struct MatExpressionKernel<T, SubOp> {
-    static bool binary(const T* l, const T* r, T* o, size_t n) { dense_sub(l,r,o,n); return true; }
+    static bool binary(const T* l, const T* r, T* o, size_t n) { MatElementwiseKernel::sub(l,r,o,n); return true; }
     static bool scalar(const T* s, T v, T* o, size_t n) { dense_sub_scalar(s,v,o,n); return true; }
     static bool left_scalar(const T* s, T v, T* o, size_t n) { dense_left_sub_scalar(s,v,o,n); return true; }
 };
 template<NumericType T>
 struct MatExpressionKernel<T, MulOp> {
-    static bool binary(const T* l, const T* r, T* o, size_t n) { dense_mul(l,r,o,n); return true; }
+    static bool binary(const T* l, const T* r, T* o, size_t n) { MatElementwiseKernel::mul(l,r,o,n); return true; }
     static bool scalar(const T* s, T v, T* o, size_t n) { dense_mul_scalar(s,v,o,n); return true; }
     static bool left_scalar(const T* s, T v, T* o, size_t n) { dense_mul_scalar(s,v,o,n); return true; }
 };
 template<NumericType T>
 struct MatExpressionKernel<T, DivOp> {
-    static bool binary(const T* l, const T* r, T* o, size_t n) { dense_div(l,r,o,n); return true; }
+    static bool binary(const T* l, const T* r, T* o, size_t n) { MatElementwiseKernel::div(l,r,o,n); return true; }
     static bool scalar(const T* s, T v, T* o, size_t n) { dense_div_scalar(s,v,o,n); return true; }
     static bool left_scalar(const T* s, T v, T* o, size_t n) { dense_left_div_scalar(s,v,o,n); return true; }
 };
@@ -1333,38 +1389,38 @@ export template<typename T>
             Buffer m1(block_elems), m2(block_elems), m3(block_elems), m4(block_elems), m5(block_elems), m6(block_elems), m7(block_elems);
             Buffer c11(block_elems), c12(block_elems), c21(block_elems), c22(block_elems);
 
-            dense_add(a11.data(), a22.data(), s_lhs.data(), block_elems);
-            dense_add(b11.data(), b22.data(), s_rhs.data(), block_elems);
+            MatElementwiseKernel::add(a11.data(), a22.data(), s_lhs.data(), block_elems);
+            MatElementwiseKernel::add(b11.data(), b22.data(), s_rhs.data(), block_elems);
             dense_strassen_square_recursive(s_lhs.data(), s_rhs.data(), m1.data(), half, tuning, transpose_threads);
 
-            dense_add(a21.data(), a22.data(), s_lhs.data(), block_elems);
+            MatElementwiseKernel::add(a21.data(), a22.data(), s_lhs.data(), block_elems);
             dense_strassen_square_recursive(s_lhs.data(), b11.data(), m2.data(), half, tuning, transpose_threads);
 
-            dense_sub(b12.data(), b22.data(), s_rhs.data(), block_elems);
+            MatElementwiseKernel::sub(b12.data(), b22.data(), s_rhs.data(), block_elems);
             dense_strassen_square_recursive(a11.data(), s_rhs.data(), m3.data(), half, tuning, transpose_threads);
 
-            dense_sub(b21.data(), b11.data(), s_rhs.data(), block_elems);
+            MatElementwiseKernel::sub(b21.data(), b11.data(), s_rhs.data(), block_elems);
             dense_strassen_square_recursive(a22.data(), s_rhs.data(), m4.data(), half, tuning, transpose_threads);
 
-            dense_add(a11.data(), a12.data(), s_lhs.data(), block_elems);
+            MatElementwiseKernel::add(a11.data(), a12.data(), s_lhs.data(), block_elems);
             dense_strassen_square_recursive(s_lhs.data(), b22.data(), m5.data(), half, tuning, transpose_threads);
 
-            dense_sub(a21.data(), a11.data(), s_lhs.data(), block_elems);
-            dense_add(b11.data(), b12.data(), s_rhs.data(), block_elems);
+            MatElementwiseKernel::sub(a21.data(), a11.data(), s_lhs.data(), block_elems);
+            MatElementwiseKernel::add(b11.data(), b12.data(), s_rhs.data(), block_elems);
             dense_strassen_square_recursive(s_lhs.data(), s_rhs.data(), m6.data(), half, tuning, transpose_threads);
 
-            dense_sub(a12.data(), a22.data(), s_lhs.data(), block_elems);
-            dense_add(b21.data(), b22.data(), s_rhs.data(), block_elems);
+            MatElementwiseKernel::sub(a12.data(), a22.data(), s_lhs.data(), block_elems);
+            MatElementwiseKernel::add(b21.data(), b22.data(), s_rhs.data(), block_elems);
             dense_strassen_square_recursive(s_lhs.data(), s_rhs.data(), m7.data(), half, tuning, transpose_threads);
 
-            dense_add(m1.data(), m4.data(), c11.data(), block_elems);
-            dense_sub(c11.data(), m5.data(), c11.data(), block_elems);
-            dense_add(c11.data(), m7.data(), c11.data(), block_elems);
-            dense_add(m3.data(), m5.data(), c12.data(), block_elems);
-            dense_add(m2.data(), m4.data(), c21.data(), block_elems);
-            dense_sub(m1.data(), m2.data(), c22.data(), block_elems);
-            dense_add(c22.data(), m3.data(), c22.data(), block_elems);
-            dense_add(c22.data(), m6.data(), c22.data(), block_elems);
+            MatElementwiseKernel::add(m1.data(), m4.data(), c11.data(), block_elems);
+            MatElementwiseKernel::sub(c11.data(), m5.data(), c11.data(), block_elems);
+            MatElementwiseKernel::add(c11.data(), m7.data(), c11.data(), block_elems);
+            MatElementwiseKernel::add(m3.data(), m5.data(), c12.data(), block_elems);
+            MatElementwiseKernel::add(m2.data(), m4.data(), c21.data(), block_elems);
+            MatElementwiseKernel::sub(m1.data(), m2.data(), c22.data(), block_elems);
+            MatElementwiseKernel::add(c22.data(), m3.data(), c22.data(), block_elems);
+            MatElementwiseKernel::add(c22.data(), m6.data(), c22.data(), block_elems);
 
             write_square_block(c, n, 0, 0, c11.data(), half);
             write_square_block(c, n, 0, half, c12.data(), half);
@@ -1839,71 +1895,8 @@ export template<typename T>
     export inline constexpr std::size_t simd_width_double = SimdTraits<double>::vec_size;
     export inline constexpr std::size_t simd_width_float = SimdTraits<float>::vec_size;
 
-    export struct MatElementwiseKernel {
-        template <NumericType T, class VecOp, class ScalarOp>
-        static void apply(const T* lhs, const T* rhs, T* out, size_t n, VecOp vec_op, ScalarOp scalar_op) {
-            using traits = SimdTraits<T>;
-            size_t i = 0;
-            if constexpr (traits::vec_size > 1) {
-                const size_t vector_end = (n / traits::vec_size) * traits::vec_size;
-                for (; i < vector_end; i += traits::vec_size) {
-                    traits::storeu(out + i, vec_op(traits::loadu(lhs + i), traits::loadu(rhs + i)));
-                }
-            }
-            for (; i < n; ++i) out[i] = scalar_op(lhs[i], rhs[i]);
-        }
-        template <NumericType T>
-        static void add(const T* lhs, const T* rhs, T* out, size_t n) {
-            apply(lhs, rhs, out, n,
-                [](auto a, auto b) { return SimdTraits<T>::add(a, b); },
-                [](const T& a, const T& b) { return a + b; });
-        }
-        template <NumericType T>
-        static void sub(const T* lhs, const T* rhs, T* out, size_t n) {
-            apply(lhs, rhs, out, n,
-                [](auto a, auto b) { return SimdTraits<T>::sub(a, b); },
-                [](const T& a, const T& b) { return a - b; });
-        }
-        template <NumericType T>
-        static void mul(const T* lhs, const T* rhs, T* out, size_t n) {
-            apply(lhs, rhs, out, n,
-                [](auto a, auto b) { return SimdTraits<T>::mul(a, b); },
-                [](const T& a, const T& b) { return a * b; });
-        }
-        template <NumericType T>
-        static void div(const T* lhs, const T* rhs, T* out, size_t n) {
-            apply(lhs, rhs, out, n,
-                [](auto a, auto b) { return SimdTraits<T>::div(a, b); },
-                [](const T& a, const T& b) { return a / b; });
-        }
-        template <NumericType T>
-        static void add_scalar(const T* s, T v, T* o, size_t n) { for (size_t i=0;i<n;++i) o[i]=s[i]+v; }
-        template <NumericType T>
-        static void sub_scalar(const T* s, T v, T* o, size_t n) { for (size_t i=0;i<n;++i) o[i]=s[i]-v; }
-        template <NumericType T>
-        static void mul_scalar(const T* s, T v, T* o, size_t n) { for (size_t i=0;i<n;++i) o[i]=s[i]*v; }
-        template <NumericType T>
-        static void div_scalar(const T* s, T v, T* o, size_t n) { for (size_t i=0;i<n;++i) o[i]=s[i]/v; }
-        template <NumericType T>
-        static void left_sub_scalar(T v, const T* s, T* o, size_t n) { for (size_t i=0;i<n;++i) o[i]=v-s[i]; }
-        template <NumericType T>
-        static void left_div_scalar(T v, const T* s, T* o, size_t n) { for (size_t i=0;i<n;++i) o[i]=v/s[i]; }
-        template <NumericType T>
-        static void add_scalar_inplace(T* d, T v, size_t n) { for (size_t i=0;i<n;++i) d[i]+=v; }
-        template <NumericType T>
-        static void sub_scalar_inplace(T* d, T v, size_t n) { for (size_t i=0;i<n;++i) d[i]-=v; }
-        template <NumericType T>
-        static void mul_scalar_inplace(T* d, T v, size_t n) { for (size_t i=0;i<n;++i) d[i]*=v; }
-        template <NumericType T>
-        static void div_scalar_inplace(T* d, T v, size_t n) { for (size_t i=0;i<n;++i) d[i]/=v; }
-        template <NumericType T, class Op>
-        static void scalar_apply(const T* s, T* o, size_t n, Op op) { for (size_t i=0;i<n;++i) o[i]=op(s[i]); }
-    };
 
-    export template <NumericType T> void dense_add(const T* l, const T* r, T* o, size_t n) { MatElementwiseKernel::add(l,r,o,n); }
-    export template <NumericType T> void dense_sub(const T* l, const T* r, T* o, size_t n) { MatElementwiseKernel::sub(l,r,o,n); }
-    export template <NumericType T> void dense_mul(const T* l, const T* r, T* o, size_t n) { MatElementwiseKernel::mul(l,r,o,n); }
-    export template <NumericType T> void dense_div(const T* l, const T* r, T* o, size_t n) { MatElementwiseKernel::div(l,r,o,n); }
+
 
     export template<NumericType T>
     class Mat {
