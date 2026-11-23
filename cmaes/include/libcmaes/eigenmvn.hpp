@@ -92,6 +92,11 @@ unsigned int peek_rng() const {
         return copy();
     }
 
+    static unsigned int peek_shared_rng() {
+        std::mt19937 copy = shared_rng();
+        return copy();
+    }
+
     dMat inverse_sqrt() const { return np::inverse_sqrt_symmetric(_covar); }
     dMat sqrt_operator() const { return np::sqrt_symmetric(_covar); }
 

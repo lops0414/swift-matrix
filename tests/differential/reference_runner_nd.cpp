@@ -30,6 +30,7 @@ int main(int argc, char** argv) {
         dim, solutions.best_candidate().get_fvalue(), solutions.best_candidate().get_x_dvec()(0),
         solutions.fevals(), solutions.niter(), solutions.run_status());
     const auto xm = solutions.xmean();
-    std::printf("XM %.17g %.17g %.17g SIG %.17g\n", xm(0), xm(1), xm(2), solutions.sigma());
+    auto rngcopy = Eigen::internal::scalar_normal_dist_op<double>::rng;
+    std::printf("XM %.17g %.17g %.17g SIG %.17g RNGEND %u\n", xm(0), xm(1), xm(2), solutions.sigma(), rngcopy());
     return 0;
 }
