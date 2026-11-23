@@ -148,6 +148,7 @@ private:
         return engine;
     }
     double next_normal() {
+        ++normal_call_count();
         if (normal_cache_flag()) {
             normal_cache_flag() = false;
             return normal_cache_value();
@@ -166,6 +167,7 @@ private:
 
     public:
     static int& sample_call_count() { static int value = 0; return value; }
+    static int& normal_call_count() { static int value = 0; return value; }
 
     static bool& normal_cache_flag() { static bool value = false; return value; }
     static double& normal_cache_value() { static double value = 0.0; return value; }
