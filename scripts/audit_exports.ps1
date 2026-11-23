@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $failed = $false
 
@@ -34,6 +34,12 @@ foreach ($required in @('np::Mat', 'np::eigen_selfadjoint_exact', 'libcmaes::CMA
     if ($publicDoc -notmatch [regex]::Escape($required)) { Fail "public API list missing $required" }
 }
 if (-not $failed) { Pass 'public API list key entries present' }
+
+$exportBlocks = @(Select-String -Path $allFiles -Pattern '^\s*export\s*\{' -ErrorAction SilentlyContinue)
+if ($exportBlocks.Count -gt 0) { $exportBlocks | ForEach-Object { Fail "export block: $($_.Path):$($_.LineNumber)" } } else { Pass 'no export blocks' }
+
+$nsExports = @(Select-String -Path $allFiles -Pattern '^\s*export\s+namespace\s+' -ErrorAction SilentlyContinue | Where-Object { $_.Line -notmatch 'np::compat|cma = libcmaes' })
+if ($nsExports.Count -gt 0) { $nsExports | ForEach-Object { Fail "unexpected exported namespace: $($_.Path):$($_.LineNumber): $($_.Line.Trim())" } } else { Pass 'only np::compat namespace exported' }
 
 $exportCount = @(Select-String -Path $allFiles -Pattern '^\s*export\s+' -ErrorAction SilentlyContinue).Count
 Write-Host "INFO: export declarations = $exportCount"

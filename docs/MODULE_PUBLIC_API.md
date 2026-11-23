@@ -115,6 +115,7 @@
 - `libcmaes::RSVMSurrogateStrategy`
 - `libcmaes::cmaes`
 - `libcmaes::surrcmaes`
+- `cma`（`libcmaes` 别名命名空间）
 
 ## 核心别名与工具
 

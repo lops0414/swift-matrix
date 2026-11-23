@@ -122,13 +122,11 @@ CMASolutions cmaes(const FitFunc& func, CMAParameters<TGenoPheno>& parameters,
     }
 }
 
-export {
 extern template CMASolutions cmaes<GenoPheno<NoBoundStrategy>>(
     const FitFunc&, CMAParameters<GenoPheno<NoBoundStrategy>>&,
     ProgressFunc<CMAParameters<GenoPheno<NoBoundStrategy>>, CMASolutions>,
     GradFunc, const CMASolutions&,
     PlotFunc<CMAParameters<GenoPheno<NoBoundStrategy>>, CMASolutions>);
-}
 export template <class TGenoPheno = GenoPheno<NoBoundStrategy>>
 CMASolutions surrcmaes(FitFunc& func, CMAParameters<TGenoPheno>& parameters) {
     ESOptimizer<RSVMSurrogateStrategy<CMAStrategy, CovarianceUpdate, TGenoPheno>,
