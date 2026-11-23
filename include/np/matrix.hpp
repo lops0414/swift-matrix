@@ -688,9 +688,8 @@ export struct RNG {
 
 
 
-export {
         // ==================== 4. SIMD 工具与跨平台 Fallback ====================
-        template<NumericType T>
+export template<NumericType T>
         struct SimdTraits {
             using vec_t = T;
             static constexpr size_t vec_size = 1;
@@ -709,7 +708,7 @@ export {
         };
 
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
-        template<>
+template<>
         struct SimdTraits<float> {
             using vec_t = float32x4_t;
             static constexpr size_t vec_size = 4;
@@ -757,7 +756,7 @@ export {
         };
 
 #if defined(__aarch64__)
-        template<>
+template<>
         struct SimdTraits<double> {
             using vec_t = float64x2_t;
             static constexpr size_t vec_size = 2;
@@ -782,7 +781,7 @@ export {
         };
 #endif
 #elif defined(__AVX512F__)
-        template<>
+template<>
         struct SimdTraits<float> {
             using vec_t = __m512;
             static constexpr size_t vec_size = 16;
@@ -810,7 +809,7 @@ export {
             }
         };
 
-        template<>
+template<>
         struct SimdTraits<double> {
             using vec_t = __m512d;
             static constexpr size_t vec_size = 8;
@@ -838,7 +837,7 @@ export {
             }
         };
 #elif defined(__AVX2__) || defined(__AVX__)
-        template<>
+template<>
         struct SimdTraits<float> {
             using vec_t = __m256;
             static constexpr size_t vec_size = 8;
@@ -872,7 +871,7 @@ export {
             }
         };
 
-        template<>
+template<>
         struct SimdTraits<double> {
             using vec_t = __m256d;
             static constexpr size_t vec_size = 4;
@@ -906,7 +905,7 @@ export {
             }
         };
 #elif defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
-        template<>
+template<>
         struct SimdTraits<float> {
             using vec_t = __m128;
             static constexpr size_t vec_size = 4;
@@ -932,7 +931,7 @@ export {
             }
         };
 
-        template<>
+template<>
         struct SimdTraits<double> {
             using vec_t = __m128d;
             static constexpr size_t vec_size = 2;
@@ -959,7 +958,6 @@ export {
         };
 #endif
 
-}
 
 export template<typename T>
 struct is_mat : std::false_type {};
@@ -3157,10 +3155,8 @@ export template<typename T>
 }
 
 #if defined(NP_REQUIRE_WIDE_SIMD)
-export {
 static_assert(np::SimdTraits<double>::vec_size >= 4,
     "np::Mat SIMD backend is narrower than 128-bit AVX: enable NP_SIMD_ARCH=avx2 (or wider) in CMake.");
-}
 #endif
 
 #endif // NP_MATRIX_HPP
