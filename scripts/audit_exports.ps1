@@ -1,5 +1,8 @@
+param([string]$Root = (Split-Path -Parent $PSScriptRoot))
+
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Parent $PSScriptRoot
+$root = if ([string]::IsNullOrWhiteSpace($Root)) { (Get-Location).Path } else { $Root }
+$scriptDir = if ([string]::IsNullOrWhiteSpace($PSScriptRoot)) { Join-Path $root 'scripts' } else { $PSScriptRoot }
 $failed = $false
 
 function Fail([string]$message) {
@@ -43,6 +46,58 @@ if ($nsExports.Count -gt 0) { $nsExports | ForEach-Object { Fail "unexpected exp
 
 $exportCount = @(Select-String -Path $allFiles -Pattern '^\s*export\s+' -ErrorAction SilentlyContinue).Count
 Write-Host "INFO: export declarations = $exportCount"
+
+# ---------------------------------------------------------------------------
+# Bidirectional export/manifest consistency (strict B).
+# ---------------------------------------------------------------------------
+$extractorPath = Join-Path $scriptDir 'extract_exports.ps1'
+if (-not (Test-Path $extractorPath)) {
+    Fail "extractor missing: $extractorPath"
+}
+else {
+    # Run the extractor from source so the audit works under Restricted
+    # execution policy as well.
+    $extractorSource = Get-Content $extractorPath -Raw
+    $exported = @(& ([scriptblock]::Create($extractorSource)) -Root $root)
+    $exportedSet = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    foreach ($name in $exported) { [void]$exportedSet.Add($name) }
+
+    $manifest = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    $docLines = Get-Content "$root/docs/MODULE_PUBLIC_API.md"
+    $inEnumSection = $false
+    foreach ($line in $docLines) {
+        if ($line -match '^\s*<!--\s*manifest:end\s*-->') { break }
+        if ($line -match '^\s*<!--\s*enum:start\s*-->') { $inEnumSection = $true; continue }
+        if ($line -match '^\s*<!--\s*enum:end\s*-->') { $inEnumSection = $false; continue }
+        if ($line -notmatch '^\s*-\s+') { continue }
+        foreach ($match in [regex]::Matches($line, '`([^`]+)`')) {
+            $raw = $match.Groups[1].Value.Trim()
+            # Drop template parameter lists: np::Mat<T> -> np::Mat.
+            $name = [regex]::Replace($raw, '<.*$', '').Trim()
+            if ($name -cmatch '^(np|libcmaes)::[A-Za-z_]\w*$' -or
+                $name -ceq 'cma' -or
+                ($inEnumSection -and $name -cmatch '^[A-Za-z_]\w*$')) {
+                [void]$manifest.Add($name)
+            }
+        }
+    }
+
+    $extra = @($exportedSet | Where-Object { -not $manifest.Contains($_) } | Sort-Object)
+    $missing = @($manifest | Where-Object { -not $exportedSet.Contains($_) } | Sort-Object)
+
+    Write-Host "INFO: exported entities = $($exportedSet.Count)"
+    Write-Host "INFO: manifest entities = $($manifest.Count)"
+    if ($extra.Count -gt 0) {
+        Fail "entities exported but absent from docs/MODULE_PUBLIC_API.md ($($extra.Count))"
+        $extra | ForEach-Object { Write-Host "  EXTRA: $_" -ForegroundColor Yellow }
+    }
+    else { Pass 'no EXTRA exported entities' }
+    if ($missing.Count -gt 0) {
+        Fail "entities listed in docs/MODULE_PUBLIC_API.md but not exported ($($missing.Count))"
+        $missing | ForEach-Object { Write-Host "  MISSING: $_" -ForegroundColor Yellow }
+    }
+    else { Pass 'no MISSING exported entities' }
+}
 
 if ($failed) { exit 1 }
 Write-Host 'ALL EXPORT AUDITS PASSED' -ForegroundColor Green

@@ -121,14 +121,14 @@ namespace np {
 
     export using types::Complex;
     export using types::PrecisionMode;
-    using config::bandwidth_threads;
-    using config::dot_threads;
+    export using config::bandwidth_threads;
+    export using config::dot_threads;
+    export using config::matmul_threads;
+    export using config::reduction_threads;
     using config::enable_par_execution;
     using config::matmul_par_threshold;
-    using config::matmul_threads;
     using config::overflow_threshold;
     using config::par_threshold;
-    using config::reduction_threads;
     using config::strassen_leaf_threshold;
     using config::strassen_threshold;
     using config::sparse_threshold;
@@ -1153,7 +1153,7 @@ struct MatExpressionKernel<T, DivOp> {
     static bool left_scalar(const T* s, T v, T* o, size_t n) { MatElementwiseKernel::left_div_scalar(s,v,o,n); return true; }
 };
 
-export template<typename Expr>
+template<typename Expr>
         auto dense_expr_ptr_or_null(const Expr& expr) -> const typename Expr::value_type* {
             if constexpr (is_mat_v<Expr>) return expr.dense_data_if_contiguous();
             else return nullptr;
@@ -1281,7 +1281,7 @@ export template<typename T>
         }
 
 
-export template<NumericType T, typename VecOp, typename ScalarOp>
+template<NumericType T, typename VecOp, typename ScalarOp>
         void dense_binary_apply(const T* lhs, const T* rhs, T* out, size_t n, VecOp vec_op, ScalarOp scalar_op) {
             parallel_for_chunks(n, 1 << 18, [&](size_t begin, size_t end) {
                 using traits = SimdTraits<T>;
@@ -1300,7 +1300,7 @@ export template<NumericType T, typename VecOp, typename ScalarOp>
         }
 
 
-export template<typename T>
+template<typename T>
         void dense_blocked_matmul(const T* a, const T* b_t, T* c, size_t m, size_t n, size_t p, const MatmulTuning& tuning) {
             std::fill(c, c + m * p, T(0));
             parallel_for_chunks(m, matmul_par_threshold, [&](size_t row_begin, size_t row_end) {
@@ -1324,7 +1324,7 @@ export template<typename T>
                 }, tuning.threads);
         }
 
-export template<typename T>
+template<typename T>
         void copy_square_block(const T* src, size_t leading_dim, size_t row_offset, size_t col_offset, T* dst, size_t block_size) {
             for (size_t row = 0; row < block_size; ++row) {
                 const T* src_row = src + (row_offset + row) * leading_dim + col_offset;
@@ -1332,7 +1332,7 @@ export template<typename T>
             }
         }
 
-export template<typename T>
+template<typename T>
         void write_square_block(T* dst, size_t leading_dim, size_t row_offset, size_t col_offset, const T* src, size_t block_size) {
             for (size_t row = 0; row < block_size; ++row) {
                 T* dst_row = dst + (row_offset + row) * leading_dim + col_offset;
@@ -1340,7 +1340,7 @@ export template<typename T>
             }
         }
 
-export template<typename T>
+template<typename T>
         void dense_leaf_matmul_square(const T* a, const T* b, T* c, size_t n, const MatmulTuning& tuning, size_t transpose_threads) {
             auto b_transposed = transpose_dense(b, n, n, transpose_threads);
             dense_blocked_matmul(a, b_transposed.data(), c, n, n, n, tuning);
@@ -1352,7 +1352,7 @@ export template<typename T>
             return power;
         }
 
-export template<typename T>
+template<typename T>
         void dense_strassen_square_recursive(const T* a, const T* b, T* c, size_t n,
             const MatmulTuning& tuning, size_t transpose_threads) {
             if (n <= strassen_leaf_threshold) {
@@ -1418,7 +1418,7 @@ export template<typename T>
             write_square_block(c, n, half, half, c22.data(), half);
         }
 
-export template<typename T>
+template<typename T>
         void dense_strassen_square_padded(const T* a, const T* b, T* c, size_t n,
             const MatmulTuning& tuning, size_t transpose_threads) {
             if (n <= strassen_leaf_threshold) {
@@ -1446,7 +1446,7 @@ export template<typename T>
             }
         }
 
-export template<typename T>
+template<typename T>
         void dense_matmul_dispatch(const T* a, const T* b, T* c, size_t m, size_t n, size_t p,
             const MatmulTuning& tuning, size_t transpose_threads) {
             if constexpr (std::is_floating_point_v<T>) {
@@ -1598,7 +1598,7 @@ export template<typename T>
                 }, bandwidth_threads);
         }
 
-        template<LazyArrayExpr Lhs, LazyArrayExpr Rhs, typename Op>
+        export template<LazyArrayExpr Lhs, LazyArrayExpr Rhs, typename Op>
         class BinaryExpr {
         public:
             using value_type = typename std::decay_t<Lhs>::value_type;
@@ -1643,7 +1643,7 @@ export template<typename T>
             std::vector<size_t> rhs_strides;
         };
 
-        template<LazyArrayExpr Expr, NumericType Scalar, typename Op>
+        export template<LazyArrayExpr Expr, NumericType Scalar, typename Op>
         class ScalarExpr {
         public:
             using value_type = typename std::decay_t<Expr>::value_type;
@@ -1669,7 +1669,7 @@ export template<typename T>
             size_t size_cache = 0;
         };
 
-        template<LazyArrayExpr Expr, NumericType Scalar, typename Op>
+        export template<LazyArrayExpr Expr, NumericType Scalar, typename Op>
         class LeftScalarExpr {
         public:
             using value_type = typename std::decay_t<Expr>::value_type;
@@ -1695,7 +1695,7 @@ export template<typename T>
             size_t size_cache = 0;
         };
 
-        template<LazyArrayExpr Lhs, LazyArrayExpr Rhs, typename Op>
+        export template<LazyArrayExpr Lhs, LazyArrayExpr Rhs, typename Op>
         class BoolBinaryExpr {
         public:
             using value_type = bool;
@@ -1733,7 +1733,7 @@ export template<typename T>
             std::vector<size_t> rhs_strides;
         };
 
-        template<LazyArrayExpr Expr, NumericType Scalar, typename Op>
+        export template<LazyArrayExpr Expr, NumericType Scalar, typename Op>
         class BoolScalarExpr {
         public:
             using value_type = bool;
@@ -1754,7 +1754,7 @@ export template<typename T>
             size_t size_cache = 0;
         };
 
-        template<NumericType Scalar, LazyArrayExpr Expr, typename Op>
+        export template<NumericType Scalar, LazyArrayExpr Expr, typename Op>
         class BoolLeftScalarExpr {
         public:
             using value_type = bool;
@@ -1775,7 +1775,7 @@ export template<typename T>
             size_t size_cache = 0;
         };
 
-        template<LazyArrayExpr Expr, typename Op>
+        export template<LazyArrayExpr Expr, typename Op>
         class BoolUnaryExpr {
         public:
             using value_type = bool;

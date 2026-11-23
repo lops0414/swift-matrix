@@ -2,6 +2,7 @@ export module np;
 
 export import :core;
 export import :compat;
+export import :cmaes;
 
 module :private;
 
