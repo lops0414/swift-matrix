@@ -17,6 +17,9 @@ public:
     SurrogateStrategy(const FitFunc& func, CMAParameters<TGenoPheno>& parameters)
         : TStrategy<TCovarianceUpdate, TGenoPheno>(func, parameters) {}
 
+    SurrogateStrategy(const FitFunc& func, CMAParameters<TGenoPheno>& parameters, const CMASolutions& solutions)
+        : TStrategy<TCovarianceUpdate, TGenoPheno>(func, parameters, solutions) {}
+
     int train(const std::vector<Candidate>& candidates, const dMat& covariance) {
         if (_train) return _train(candidates, covariance);
         if (candidates.empty()) return -1;
