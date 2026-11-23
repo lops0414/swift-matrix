@@ -206,6 +206,11 @@ public:
         auto start = std::chrono::steady_clock::now();
         while (!stop()) {
             const dMat candidates = askf();
+            if (this->_niter == 0) {
+                std::printf("FIRSTP");
+                for (int row = 0; row < rows(candidates); ++row) std::printf(" %.17g", mat_at(candidates, row, 0));
+                std::printf("\n");
+            }
             evalf(candidates, this->_parameters.get_gp().pheno(candidates));
             tellf();
             this->inc_iter();
