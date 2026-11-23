@@ -47,6 +47,13 @@ public:
             dMat x;
             dVec fvalues;
             to_mat_vec(ordered, x, fvalues, true);
+            std::printf("TRAIN dims %zu %zu cov %.17g %.17g %.17g f", x.shape[0], x.shape[1],
+                covariance.dense_data[0], covariance.dense_data[4], covariance.dense_data[8]);
+            for (int i = 0; i < 3 && i < static_cast<int>(fvalues.size()); ++i) std::printf(" %.17g", fvalues.dense_data[i]);
+            std::printf(" x");
+            for (std::size_t r = 0; r < x.shape[0]; ++r)
+                for (std::size_t c = 0; c < 2 && c < x.shape[1]; ++c) std::printf(" %.17g", x.dense_data[r * x.shape[1] + c]);
+            std::printf("\n");
             const dVec mean = this->get_solutions().xmean();
             _rsvm = RankingSVM<RBFKernel>();
             _rsvm._encode = true;
@@ -87,6 +94,13 @@ public:
             const int lambda = this->_parameters._lambda;
             this->_parameters._lambda = _prelambda;
             dMat population = TStrategy<TCovarianceUpdate, TGenoPheno>::ask();
+            const auto& lm = this->_esolver.mean();
+            const auto& lt = this->_esolver.transform();
+            std::printf("LASK n=%g rng=%u cache=%d %.17g x %.17g %.17g %.17g mean %.17g %.17g %.17g sig %.17g tr %.17g %.17g %.17g\n", _prelambda,
+                EigenMultivariateNormal::peek_shared_rng(), EigenMultivariateNormal::normal_cache_flag() ? 1 : 0, EigenMultivariateNormal::normal_cache_value(),
+                population.dense_data[0], population.dense_data[1], population.dense_data[2],
+                lm.dense_data[0], lm.dense_data[1], lm.dense_data[2], this->_solutions._sigma,
+                lt.dense_data[0], lt.dense_data[4], lt.dense_data[8]);
             this->_parameters._lambda = lambda;
             return population;
         }
@@ -160,6 +174,9 @@ public:
             }
         }
         std::printf("\n");
+        std::printf("SEL2");
+        for (const auto& candidate : test_set) std::printf(" (%d,%.17g)", candidate.get_rank(), candidate.get_fvalue());
+        std::printf("\n");
         for (std::size_t i = 1; i < selected.size(); ++i)
             if (used.find(static_cast<int>(i)) == used.end())
                 selected.at(i).set_fvalue(std::numeric_limits<double>::max());
@@ -173,7 +190,19 @@ public:
     }
 
     void tell() {
-        TStrategy<TCovarianceUpdate, TGenoPheno>::tell();
+        if (!this->_exploit || static_cast<int>(this->_tset.size()) < this->_l)
+            this->_solutions.sort_candidates();
+        this->_solutions.update_best_candidates();
+        TCovarianceUpdate::update(this->_parameters, this->_esolver, this->_solutions);
+        if (!this->_parameters.is_sep() && !this->_parameters.is_vd())
+            this->_solutions.update_eigenv(this->_esolver.eigenvalues(), this->_esolver.eigenvectors());
+        else
+            this->_solutions.update_eigenv(this->_solutions._sepcov, constant_vec(this->_parameters._dim, 1.0));
+        std::printf("TELL xm %.17g %.17g %.17g sig %.17g cand", this->_solutions._xmean.dense_data[0],
+            this->_solutions._xmean.dense_data[1], this->_solutions._xmean.dense_data[2], this->_solutions._sigma);
+        for (int ci = 0; ci < static_cast<int>(this->_solutions._candidates.size()) && ci < 6; ++ci)
+            std::printf(" %.17g", this->_solutions._candidates.at(static_cast<std::size_t>(ci)).get_fvalue());
+        std::printf("\n");
         if (do_train()) this->train(this->_tset, this->_solutions._csqinv);
     }
 
