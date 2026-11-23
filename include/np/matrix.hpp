@@ -1125,12 +1125,6 @@ export struct DivOp {
         template <NumericType T, class Op>
         static void scalar_apply(const T* s, T* o, size_t n, Op op) { for (size_t i=0;i<n;++i) o[i]=op(s[i]); }
     };
-export template<NumericType T> void dense_add_scalar(const T*, T, T*, size_t);
-export template<NumericType T> void dense_sub_scalar(const T*, T, T*, size_t);
-export template<NumericType T> void dense_mul_scalar(const T*, T, T*, size_t);
-export template<NumericType T> void dense_div_scalar(const T*, T, T*, size_t);
-export template<NumericType T> void dense_left_sub_scalar(const T*, T, T*, size_t);
-export template<NumericType T> void dense_left_div_scalar(const T*, T, T*, size_t);
 
 export template<NumericType T, typename Op>
 struct MatExpressionKernel {
@@ -1141,26 +1135,26 @@ struct MatExpressionKernel {
 template<NumericType T>
 struct MatExpressionKernel<T, AddOp> {
     static bool binary(const T* l, const T* r, T* o, size_t n) { MatElementwiseKernel::add(l,r,o,n); return true; }
-    static bool scalar(const T* s, T v, T* o, size_t n) { dense_add_scalar(s,v,o,n); return true; }
-    static bool left_scalar(const T* s, T v, T* o, size_t n) { dense_add_scalar(s,v,o,n); return true; }
+    static bool scalar(const T* s, T v, T* o, size_t n) { MatElementwiseKernel::add_scalar(s,v,o,n); return true; }
+    static bool left_scalar(const T* s, T v, T* o, size_t n) { MatElementwiseKernel::add_scalar(s,v,o,n); return true; }
 };
 template<NumericType T>
 struct MatExpressionKernel<T, SubOp> {
     static bool binary(const T* l, const T* r, T* o, size_t n) { MatElementwiseKernel::sub(l,r,o,n); return true; }
-    static bool scalar(const T* s, T v, T* o, size_t n) { dense_sub_scalar(s,v,o,n); return true; }
-    static bool left_scalar(const T* s, T v, T* o, size_t n) { dense_left_sub_scalar(s,v,o,n); return true; }
+    static bool scalar(const T* s, T v, T* o, size_t n) { MatElementwiseKernel::sub_scalar(s,v,o,n); return true; }
+    static bool left_scalar(const T* s, T v, T* o, size_t n) { MatElementwiseKernel::left_sub_scalar(s,v,o,n); return true; }
 };
 template<NumericType T>
 struct MatExpressionKernel<T, MulOp> {
     static bool binary(const T* l, const T* r, T* o, size_t n) { MatElementwiseKernel::mul(l,r,o,n); return true; }
-    static bool scalar(const T* s, T v, T* o, size_t n) { dense_mul_scalar(s,v,o,n); return true; }
-    static bool left_scalar(const T* s, T v, T* o, size_t n) { dense_mul_scalar(s,v,o,n); return true; }
+    static bool scalar(const T* s, T v, T* o, size_t n) { MatElementwiseKernel::mul_scalar(s,v,o,n); return true; }
+    static bool left_scalar(const T* s, T v, T* o, size_t n) { MatElementwiseKernel::mul_scalar(s,v,o,n); return true; }
 };
 template<NumericType T>
 struct MatExpressionKernel<T, DivOp> {
     static bool binary(const T* l, const T* r, T* o, size_t n) { MatElementwiseKernel::div(l,r,o,n); return true; }
-    static bool scalar(const T* s, T v, T* o, size_t n) { dense_div_scalar(s,v,o,n); return true; }
-    static bool left_scalar(const T* s, T v, T* o, size_t n) { dense_left_div_scalar(s,v,o,n); return true; }
+    static bool scalar(const T* s, T v, T* o, size_t n) { MatElementwiseKernel::div_scalar(s,v,o,n); return true; }
+    static bool left_scalar(const T* s, T v, T* o, size_t n) { MatElementwiseKernel::left_div_scalar(s,v,o,n); return true; }
 };
 
 export template<typename Expr>
