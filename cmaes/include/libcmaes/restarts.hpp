@@ -138,7 +138,7 @@ private:
         const double us = uniform(_generator);
         const double nsigma = 2.0 * std::pow(10.0, -2.0 * us);
         const double ltmp = std::pow(0.5 * (_lambda_l / static_cast<double>(_lambda_def)), u);
-        const int nlambda = static_cast<int>(std::ceil(_lambda_def * ltmp));
+        const int nlambda = static_cast<int>(std::ceil(_lambda_def * ltmp));
         this->_parameters._lambda = nlambda;
         this->_parameters._sigma_init = nsigma;
         this->_parameters.initialize_parameters();
