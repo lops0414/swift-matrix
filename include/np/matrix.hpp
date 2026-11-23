@@ -219,7 +219,6 @@ export inline size_t ravel_index(const std::vector<size_t>& coords, const std::v
         }
 
 
-    export {
         inline size_t parse_cache_size_bytes(const std::string& raw_value) {
             if (raw_value.empty()) return 0;
             size_t numeric = 0;
@@ -249,7 +248,7 @@ export inline size_t ravel_index(const std::vector<size_t>& coords, const std::v
             return parsed == 0 ? fallback_bytes : parsed;
         }
 
-        struct alignas(64) HardwareInfo {
+        export struct alignas(64) HardwareInfo {
             size_t logical_cores = std::max<size_t>(std::thread::hardware_concurrency(), 4);
             size_t l1d_bytes = 48 * 1024;
             size_t l2_bytes = 2 * 1024 * 1024;
@@ -345,23 +344,23 @@ export inline size_t ravel_index(const std::vector<size_t>& coords, const std::v
             return std::max(low, value);
         }
 
-        struct alignas(64) MatmulTuning {
+        export struct alignas(64) MatmulTuning {
             size_t block_m = 48;
             size_t block_n = 96;
             size_t block_k = 192;
             size_t threads = matmul_threads;
         };
 
-        struct alignas(64) TransposeTuning {
+        export struct alignas(64) TransposeTuning {
             size_t threads = bandwidth_threads;
         };
 
-        struct alignas(64) DotTuning {
+        export struct alignas(64) DotTuning {
             size_t threads = dot_threads;
             size_t min_chunk = 1 << 18;
         };
 
-        template<typename T>
+export template<typename T>
         struct PreparedMatmulRhs {
             std::vector<T> dense_rhs;
             std::vector<T> transposed_rhs;
@@ -369,7 +368,7 @@ export inline size_t ravel_index(const std::vector<size_t>& coords, const std::v
             size_t cols = 0;
         };
 
-        template<typename T>
+export template<typename T>
         struct MatmulWorkspace {
             std::vector<T> rhs_cast;
             std::vector<T> rhs_transposed;
@@ -441,102 +440,102 @@ export inline size_t ravel_index(const std::vector<size_t>& coords, const std::v
             runtime_dot_tuning<T>() = tuning;
         }
 
-        inline double abs_value(const Complex& value) {
+        export inline double abs_value(const Complex& value) {
             return std::hypot(value.real_part, value.imag_part);
         }
 
-        template<typename T>
+export template<typename T>
         inline double abs_value(T value) {
             return std::abs(static_cast<double>(value));
         }
 
-        inline Complex conj_value(const Complex& value) {
+        export inline Complex conj_value(const Complex& value) {
             return Complex(value.real_part, -value.imag_part);
         }
 
-        template<typename T>
+export template<typename T>
         inline T conj_value(T value) {
             return value;
         }
 
-        inline double real_component(const Complex& value) {
+        export inline double real_component(const Complex& value) {
             return value.real_part;
         }
 
-        template<typename T>
+export template<typename T>
         inline double real_component(T value) {
             return static_cast<double>(value);
         }
 
-        inline Complex exp_value(const Complex& value) {
+        export inline Complex exp_value(const Complex& value) {
             const double scale = std::exp(value.real_part);
             return Complex(scale * std::cos(value.imag_part), scale * std::sin(value.imag_part));
         }
 
-        template<typename T>
+export template<typename T>
         inline T exp_value(T value) {
             return static_cast<T>(std::exp(static_cast<double>(value)));
         }
 
-        inline Complex log_value(const Complex& value) {
+        export inline Complex log_value(const Complex& value) {
             return Complex(std::log(abs_value(value)), std::atan2(value.imag_part, value.real_part));
         }
 
-        template<typename T>
+export template<typename T>
         inline T log_value(T value) {
             return static_cast<T>(std::log(static_cast<double>(value)));
         }
 
-        inline Complex sqrt_value(const Complex& value) {
+        export inline Complex sqrt_value(const Complex& value) {
             const double magnitude = abs_value(value);
             const double angle = std::atan2(value.imag_part, value.real_part) * 0.5;
             return Complex(std::sqrt(magnitude) * std::cos(angle), std::sqrt(magnitude) * std::sin(angle));
         }
 
-        template<typename T>
+export template<typename T>
         inline T sqrt_value(T value) {
             return static_cast<T>(std::sqrt(static_cast<double>(value)));
         }
 
-        inline Complex sin_value(const Complex& value) {
+        export inline Complex sin_value(const Complex& value) {
             return Complex(std::sin(value.real_part) * std::cosh(value.imag_part),
                 std::cos(value.real_part) * std::sinh(value.imag_part));
         }
 
-        template<typename T>
+export template<typename T>
         inline T sin_value(T value) {
             return static_cast<T>(std::sin(static_cast<double>(value)));
         }
 
-        inline Complex cos_value(const Complex& value) {
+        export inline Complex cos_value(const Complex& value) {
             return Complex(std::cos(value.real_part) * std::cosh(value.imag_part),
                 -std::sin(value.real_part) * std::sinh(value.imag_part));
         }
 
-        template<typename T>
+export template<typename T>
         inline T cos_value(T value) {
             return static_cast<T>(std::cos(static_cast<double>(value)));
         }
 
-        inline Complex tan_value(const Complex& value) {
+        export inline Complex tan_value(const Complex& value) {
             return sin_value(value) / cos_value(value);
         }
 
-        template<typename T>
+export template<typename T>
         inline T tan_value(T value) {
             return static_cast<T>(std::tan(static_cast<double>(value)));
         }
 
-        inline Complex pow_value(const Complex& value, const Complex& exponent) {
+        export inline Complex pow_value(const Complex& value, const Complex& exponent) {
             return exp_value(exponent * log_value(value));
         }
 
-        template<typename T>
+export template<typename T>
         inline T pow_value(T value, T exponent) {
             return static_cast<T>(std::pow(static_cast<double>(value), static_cast<double>(exponent)));
         }
 
-        template<typename T>
+export template<typename T>
         struct NoInitAllocator {
             using value_type = T;
             using propagate_on_container_move_assignment = std::true_type;
@@ -591,7 +590,7 @@ export inline size_t ravel_index(const std::vector<size_t>& coords, const std::v
             }
         };
 
-        struct Slice {
+        export struct Slice {
             std::optional<long long> start;
             std::optional<long long> stop;
             long long step = 1;
@@ -606,7 +605,7 @@ export inline size_t ravel_index(const std::vector<size_t>& coords, const std::v
             }
         };
 
-        struct IndexSpec {
+        export struct IndexSpec {
             using storage_type = std::variant<Slice, long long, indexing::new_axis_t, indexing::ellipsis_t>;
             storage_type value;
 
@@ -639,7 +638,6 @@ export inline size_t ravel_index(const std::vector<size_t>& coords, const std::v
             }
             return result_dims;
         }
-    }
 
     export using types::NumericType;
     export using indexing::ellipsis;
@@ -1464,7 +1462,6 @@ export template<typename T>
         }
 
 
-    export {
         template<NumericType T, typename VecOp, typename ScalarOp>
         void dense_scalar_apply_inplace(T* data, T scalar, size_t n, VecOp vec_op, ScalarOp scalar_op) {
             parallel_for_chunks(n, 1 << 18, [&](size_t begin, size_t end) {
@@ -1798,7 +1795,6 @@ export template<typename T>
             size_t size_cache = 0;
         };
 
-    }
 
 
 
@@ -3098,60 +3094,58 @@ export template<typename T>
             }, bandwidth_threads);
     }
 
-    export {
-    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
+export template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
         requires std::is_same_v<typename Lhs::value_type, typename Rhs::value_type>
     auto operator+(const Lhs& lhs, const Rhs& rhs) { return BinaryExpr<Lhs, Rhs, AddOp>(lhs, rhs); }
-    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
+export template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
         requires std::is_same_v<typename Lhs::value_type, typename Rhs::value_type>
     auto operator-(const Lhs& lhs, const Rhs& rhs) { return BinaryExpr<Lhs, Rhs, SubOp>(lhs, rhs); }
-    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
+export template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
         requires std::is_same_v<typename Lhs::value_type, typename Rhs::value_type>
     auto operator*(const Lhs& lhs, const Rhs& rhs) { return BinaryExpr<Lhs, Rhs, MulOp>(lhs, rhs); }
-    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
+export template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
         requires std::is_same_v<typename Lhs::value_type, typename Rhs::value_type>
     auto operator/(const Lhs& lhs, const Rhs& rhs) { return BinaryExpr<Lhs, Rhs, DivOp>(lhs, rhs); }
 
-    template<LazyArrayExpr Expr, NumericType Scalar>
+export template<LazyArrayExpr Expr, NumericType Scalar>
         requires std::is_convertible_v<Scalar, typename Expr::value_type>
     auto operator+(const Expr& expr, Scalar scalar) { return ScalarExpr<Expr, Scalar, AddOp>(expr, scalar); }
-    template<LazyArrayExpr Expr, NumericType Scalar>
+export template<LazyArrayExpr Expr, NumericType Scalar>
         requires std::is_convertible_v<Scalar, typename Expr::value_type>
     auto operator-(const Expr& expr, Scalar scalar) { return ScalarExpr<Expr, Scalar, SubOp>(expr, scalar); }
-    template<LazyArrayExpr Expr, NumericType Scalar>
+export template<LazyArrayExpr Expr, NumericType Scalar>
         requires std::is_convertible_v<Scalar, typename Expr::value_type>
     auto operator*(const Expr& expr, Scalar scalar) { return ScalarExpr<Expr, Scalar, MulOp>(expr, scalar); }
-    template<LazyArrayExpr Expr, NumericType Scalar>
+export template<LazyArrayExpr Expr, NumericType Scalar>
         requires std::is_convertible_v<Scalar, typename Expr::value_type>
     auto operator/(const Expr& expr, Scalar scalar) { return ScalarExpr<Expr, Scalar, DivOp>(expr, scalar); }
 
-    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
+export template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
     auto operator > (const Lhs& lhs, const Rhs& rhs) { return BoolBinaryExpr<Lhs, Rhs, CompareOp<CompareKind::greater>>(lhs, rhs); }
-    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
+export template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
     auto operator < (const Lhs& lhs, const Rhs& rhs) { return BoolBinaryExpr<Lhs, Rhs, CompareOp<CompareKind::less>>(lhs, rhs); }
-    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
+export template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
     auto operator >= (const Lhs& lhs, const Rhs& rhs) { return BoolBinaryExpr<Lhs, Rhs, CompareOp<CompareKind::greater_equal>>(lhs, rhs); }
-    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
+export template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
     auto operator <= (const Lhs& lhs, const Rhs& rhs) { return BoolBinaryExpr<Lhs, Rhs, CompareOp<CompareKind::less_equal>>(lhs, rhs); }
-    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
+export template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
     auto operator == (const Lhs& lhs, const Rhs& rhs) { return BoolBinaryExpr<Lhs, Rhs, CompareOp<CompareKind::equal>>(lhs, rhs); }
-    template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
+export template<LazyArrayExpr Lhs, LazyArrayExpr Rhs>
     auto operator != (const Lhs& lhs, const Rhs& rhs) { return BoolBinaryExpr<Lhs, Rhs, CompareOp<CompareKind::not_equal>>(lhs, rhs); }
 
-    template<LazyArrayExpr Expr, NumericType Scalar>
+export template<LazyArrayExpr Expr, NumericType Scalar>
     auto operator > (const Expr& expr, Scalar scalar) { return BoolScalarExpr<Expr, Scalar, CompareOp<CompareKind::greater>>(expr, scalar); }
-    template<LazyArrayExpr Expr, NumericType Scalar>
+export template<LazyArrayExpr Expr, NumericType Scalar>
     auto operator < (const Expr& expr, Scalar scalar) { return BoolScalarExpr<Expr, Scalar, CompareOp<CompareKind::less>>(expr, scalar); }
-    template<LazyArrayExpr Expr, NumericType Scalar>
+export template<LazyArrayExpr Expr, NumericType Scalar>
     auto operator >= (const Expr& expr, Scalar scalar) { return BoolScalarExpr<Expr, Scalar, CompareOp<CompareKind::greater_equal>>(expr, scalar); }
-    template<LazyArrayExpr Expr, NumericType Scalar>
+export template<LazyArrayExpr Expr, NumericType Scalar>
     auto operator <= (const Expr& expr, Scalar scalar) { return BoolScalarExpr<Expr, Scalar, CompareOp<CompareKind::less_equal>>(expr, scalar); }
-    template<LazyArrayExpr Expr, NumericType Scalar>
+export template<LazyArrayExpr Expr, NumericType Scalar>
     auto operator == (const Expr& expr, Scalar scalar) { return BoolScalarExpr<Expr, Scalar, CompareOp<CompareKind::equal>>(expr, scalar); }
-    template<LazyArrayExpr Expr, NumericType Scalar>
+export template<LazyArrayExpr Expr, NumericType Scalar>
     auto operator != (const Expr& expr, Scalar scalar) { return BoolScalarExpr<Expr, Scalar, CompareOp<CompareKind::not_equal>>(expr, scalar); }
 
-    }
 }
 
 #if defined(NP_REQUIRE_WIDE_SIMD)
