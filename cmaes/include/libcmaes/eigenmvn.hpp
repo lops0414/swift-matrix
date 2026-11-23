@@ -147,9 +147,9 @@ private:
         return engine;
     }
     double next_normal() {
-        if (_has_normal_cache) {
-            _has_normal_cache = false;
-            return _normal_cache;
+        if (normal_cache_flag()) {
+            normal_cache_flag() = false;
+            return normal_cache_value();
         }
         std::uniform_real_distribution<double> uniform(0.0, 1.0);
         double u1 = uniform(shared_rng());
@@ -158,13 +158,13 @@ private:
         const double radius = std::sqrt(-2.0 * std::log(u1));
         constexpr double two_pi = 6.283185307179586476925286766559;
         const double theta = two_pi * u2;
-        _normal_cache = radius * std::sin(theta);
-        _has_normal_cache = true;
+        normal_cache_value() = radius * std::sin(theta);
+        normal_cache_flag() = true;
         return radius * std::cos(theta);
     }
 
-    bool _has_normal_cache = false;
-    double _normal_cache = 0.0;
+    static bool& normal_cache_flag() { static bool value = false; return value; }
+    static double& normal_cache_value() { static double value = 0.0; return value; }
 };
 
 } // namespace libcmaes
