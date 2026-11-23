@@ -69,6 +69,6 @@ void shuffle(MatView<T>& view) {
     }
 }
 
-} // namespace np::compat
+} // export namespace np::compat
 
 

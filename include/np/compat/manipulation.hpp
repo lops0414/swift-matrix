@@ -749,6 +749,6 @@ Mat<T> indices(const std::vector<std::size_t>& shape) {
     return out;
 }
 
-} // namespace np::compat
+} // export namespace np::compat
 
 

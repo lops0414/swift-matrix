@@ -1691,6 +1691,6 @@ Mat<T> einsum(const std::string& equation, const std::vector<MatView<T>>& operan
     return einsum(equation, owned);
 }
 
-} // namespace np::compat
+} // export namespace np::compat
 
 #endif // NP_COMPAT_EXTRAS_HPP

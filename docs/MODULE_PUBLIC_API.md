@@ -133,6 +133,11 @@
 - `np::cmaes_module_version`
 - `np::compat_module_version`
 
+## NumPy 兼容层
+
+- `np::compat`（公开命名空间，整命名空间导出）
+- 子模块：`math`、`reductions`、`manipulation`、`linalg`、`fft`、`random`、`polynomial`、`extras`、`view_algorithms`、`view_manipulation`、`view_linalg`、`view_fft_poly`
+
 ## 明确不导出
 
 - `np::detail`

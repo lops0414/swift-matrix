@@ -288,6 +288,6 @@ Mat<typename A::value_type> cumprod(const A& input) {
     for (std::size_t i = 0; i < input.size(); ++i) out.dense_data[i] = accumulator *= input[i];
     return out;
 }
-} // namespace np::compat
+} // export namespace np::compat
 
 

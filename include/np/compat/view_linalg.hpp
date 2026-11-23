@@ -79,6 +79,6 @@ double norm(const MatView<T>& input, double order = 2.0) { return norm(input.to_
 template <NumericType T>
 double norm(const MatView<T>& input, std::string_view order) { return norm(input.to_owned(), order); }
 
-} // namespace np::compat
+} // export namespace np::compat
 
 

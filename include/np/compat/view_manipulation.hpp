@@ -196,6 +196,6 @@ std::pair<Mat<T>, Mat<T>> meshgrid(const MatView<T>& x, const MatView<T>& y) {
     return meshgrid(x.to_owned(), y.to_owned());
 }
 
-} // namespace np::compat
+} // export namespace np::compat
 
 

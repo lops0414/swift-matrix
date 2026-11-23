@@ -204,6 +204,6 @@ public:
 private:
     Mat<double> _coefficients;
 };
-} // namespace np::compat
+} // export namespace np::compat
 
 

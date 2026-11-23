@@ -562,6 +562,6 @@ Mat<T> nanpercentile(const Mat<T>& input, double q, int axis) {
 }
 template <NumericType T>
 Mat<T> nanquantile(const Mat<T>& input, double q, int axis) { return nanpercentile(input, q * 100.0, axis); }
-} // namespace np::compat
+} // export namespace np::compat
 
 

@@ -189,6 +189,6 @@ inline Mat<double> rfftfreq(int n, double d = 1.0) {
     return out;
 }
 
-} // namespace np::compat
+} // export namespace np::compat
 
 

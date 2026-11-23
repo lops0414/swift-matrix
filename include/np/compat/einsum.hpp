@@ -125,6 +125,6 @@ Mat<T> einsum(const std::string& equation, const Mat<T>& first, const Mat<T>& se
     return einsum(equation, operands);
 }
 
-} // namespace np::compat
+} // export namespace np::compat
 
 

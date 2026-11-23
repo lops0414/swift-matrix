@@ -583,6 +583,6 @@ std::pair<Mat<promote_t<A, B>>, Mat<promote_t<A, B>>> divmod(const A& lhs, const
     return { quotient, remainder };
 }
 
-} // namespace np::compat
+} // export namespace np::compat
 
 

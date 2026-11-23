@@ -706,6 +706,6 @@ double norm(const Mat<T>& input, std::string_view order) {
     if (order == "inf") return norm(input, std::numeric_limits<double>::infinity());
     throw std::invalid_argument("np::compat::norm: unsupported order string");
 }
-} // namespace np::compat
+} // export namespace np::compat
 
 
