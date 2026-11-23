@@ -77,11 +77,10 @@ public:
         _max_hist = (p._max_hist > 0) ? p._max_hist : static_cast<int>(10 + std::ceil(30.0 * p._dim / p._lambda));
 
         if (p.is_vd()) {
-            std::normal_distribution<double> normal(0.0, 1.0);
+            EigenMultivariateNormal::seed_shared_rng(static_cast<uint64_t>(p._seed));
             _v = zero_vec(p._dim);
-            for (int i = 0; i < p._dim; ++i) _v.dense_data[i] = normal(generator);
             const double scale = 1.0 / std::sqrt(static_cast<double>(p._dim));
-            for (int i = 0; i < p._dim; ++i) _v.dense_data[i] *= scale;
+            for (int i = 0; i < p._dim; ++i) _v.dense_data[i] = EigenMultivariateNormal::next_normal_public() * scale;
         }
     }
 

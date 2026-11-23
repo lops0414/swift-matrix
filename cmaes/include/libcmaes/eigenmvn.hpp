@@ -168,6 +168,8 @@ private:
     }
 
     public:
+    static void seed_shared_rng(uint64_t seed) { shared_rng().seed(static_cast<uint32_t>(seed)); }
+    static double next_normal_public() { return next_normal(); }
     static int& sample_call_count() { static int value = 0; return value; }
     static int& normal_call_count() { static int value = 0; return value; }
 
