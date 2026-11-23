@@ -149,7 +149,7 @@ private:
         static std::mt19937 engine;
         return engine;
     }
-    double next_normal() {
+    static double next_normal() {
         ++normal_call_count();
         if (normal_cache_flag()) {
             normal_cache_flag() = false;

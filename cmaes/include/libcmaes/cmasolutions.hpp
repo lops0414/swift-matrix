@@ -4,6 +4,7 @@
 
 #include <libcmaes/candidate.hpp>
 #include <libcmaes/cmaparameters.hpp>
+#include <libcmaes/eigenmvn.hpp>
 
 #endif
 
