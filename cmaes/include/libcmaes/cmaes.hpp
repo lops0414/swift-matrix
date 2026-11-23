@@ -131,9 +131,10 @@ extern template CMASolutions cmaes<GenoPheno<NoBoundStrategy>>(
 }
 export template <class TGenoPheno = GenoPheno<NoBoundStrategy>>
 CMASolutions surrcmaes(FitFunc& func, CMAParameters<TGenoPheno>& parameters) {
-    // Wheel-native surrogate entry: keeps the public API while delegating to
-    // the built-in RBF surrogate-aware optimization path.
-    return cmaes<TGenoPheno>(func, parameters);
+    ESOptimizer<RSVMSurrogateStrategy<CMAStrategy, CovarianceUpdate, TGenoPheno>,
+        CMAParameters<TGenoPheno>, CMASolutions> optimizer(func, parameters);
+    optimizer.optimize();
+    return optimizer.get_solutions();
 }
 } // namespace libcmaes
 

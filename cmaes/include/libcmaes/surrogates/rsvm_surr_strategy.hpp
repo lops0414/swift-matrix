@@ -29,7 +29,7 @@ export template <template <class U, class V> class TStrategy,
 class RSVMSurrogateStrategy : public SurrogateStrategy<TStrategy, TCovarianceUpdate, TGenoPheno> {
 public:
     RSVMSurrogateStrategy(const FitFunc& func, CMAParameters<TGenoPheno>& parameters)
-        : RSVMSurrogateStrategy(func, parameters, CMASolutions()) {}
+        : RSVMSurrogateStrategy(func, parameters, CMASolutions(parameters)) {}
 
     RSVMSurrogateStrategy(const FitFunc& func, CMAParameters<TGenoPheno>& parameters, const CMASolutions& solutions)
         : SurrogateStrategy<TStrategy, TCovarianceUpdate, TGenoPheno>(func, parameters, solutions) {
