@@ -1,4 +1,5 @@
 #include <libcmaes/cmaes.h>
+#include <libcmaes/surrcmaes.h>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
@@ -19,7 +20,8 @@ int main(int argc, char** argv) {
     parameters.set_max_iter(iterations);
     parameters.set_algo(algorithm);
     if (argc > 4) parameters.set_restarts(std::atoi(argv[4]));
-    const libcmaes::CMASolutions solutions = libcmaes::cmaes(sphere, parameters);
+    const bool surrogate = argc > 7 && std::atoi(argv[7]) != 0;
+    const libcmaes::CMASolutions solutions = surrogate ? libcmaes::surrcmaes(sphere, parameters) : libcmaes::cmaes(sphere, parameters);
     if (algorithm < 6 || algorithm > 11) {
         if (algorithm < 12) {
             const auto cov = solutions.cov();
