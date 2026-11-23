@@ -116,6 +116,23 @@
 - `libcmaes::cmaes`
 - `libcmaes::surrcmaes`
 
+## 核心别名与工具
+
+- `np::Matrix`
+- `np::Vec`
+- `np::Complex`
+- `np::PrecisionMode`
+- `np::constant_vec`
+- `np::constant_mat`
+- `np::diagonal_of`
+- `np::matvec`
+- `np::SelfAdjointEigenResult`
+- `np::worker_count`
+- `np::types`
+- `np::indexing`
+- `np::cmaes_module_version`
+- `np::compat_module_version`
+
 ## 明确不导出
 
 - `np::detail`
