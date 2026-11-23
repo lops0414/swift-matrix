@@ -683,8 +683,8 @@ export struct RNG {
                     return std::uniform_int_distribution<T>(min, max - 1)(gen);
                 }
             }
+        static RNG& global() { static RNG generator; return generator; }
         };
-export inline RNG& global_rng() { static RNG generator; return generator; }
 
 
 
@@ -3032,13 +3032,13 @@ export template<typename T>
         }
 
         template<std::size_t Rank> static Mat rand(const std::array<size_t, Rank>& shape) {
-            Mat<T> res = Mat<T>::uninitialized(shape); for (auto& v : res.dense_data) v = global_rng().rand<T>(); return res;
+            Mat<T> res = Mat<T>::uninitialized(shape); for (auto& v : res.dense_data) v = RNG::global().rand<T>(); return res;
         }
         template<std::size_t Rank> static Mat randn(const std::array<size_t, Rank>& shape) {
-            Mat<T> res = Mat<T>::uninitialized(shape); for (auto& v : res.dense_data) v = global_rng().randn<T>(); return res;
+            Mat<T> res = Mat<T>::uninitialized(shape); for (auto& v : res.dense_data) v = RNG::global().randn<T>(); return res;
         }
         template<std::size_t Rank, NumericType IntType> static Mat randint(IntType low, IntType high, const std::array<size_t, Rank>& shape) {
-            Mat<T> res = Mat<T>::uninitialized(shape); for (auto& v : res.dense_data) v = static_cast<T>(global_rng().randint<IntType>(low, high)); return res;
+            Mat<T> res = Mat<T>::uninitialized(shape); for (auto& v : res.dense_data) v = static_cast<T>(RNG::global().randint<IntType>(low, high)); return res;
         }
 
     private:
