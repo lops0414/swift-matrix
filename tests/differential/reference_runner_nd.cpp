@@ -29,5 +29,7 @@ int main(int argc, char** argv) {
     std::printf("{\"dim\": %d, \"f\": %.17g, \"x0\": %.17g, \"evals\": %d, \"iters\": %d, \"status\": %d}\n",
         dim, solutions.best_candidate().get_fvalue(), solutions.best_candidate().get_x_dvec()(0),
         solutions.fevals(), solutions.niter(), solutions.run_status());
+    const auto xm = solutions.xmean();
+    std::printf("XM %.17g %.17g %.17g SIG %.17g\n", xm(0), xm(1), xm(2), solutions.sigma());
     return 0;
 }
