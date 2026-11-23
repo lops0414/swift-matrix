@@ -109,6 +109,9 @@ public:
             }
             this->_parameters.set_max_fevals(_max_fevals);
             CMAStrategy<TCovarianceUpdate, TGenoPheno>::optimize(evalf, askf, tellf);
+            std::printf("MAINEND restart=%d rng=%u cache=%d %.17g\n", restart,
+                this->_esolver.peek_shared_rng(), this->_esolver.normal_cache_flag() ? 1 : 0,
+                this->_esolver.normal_cache_value());
             budgets[0] += this->_solutions._niter * this->_parameters._lambda;
             Base::capture_best_solution(best_run);
         }
@@ -138,7 +141,7 @@ private:
         const double us = uniform(_generator);
         const double nsigma = 2.0 * std::pow(10.0, -2.0 * us);
         const double ltmp = std::pow(0.5 * (_lambda_l / static_cast<double>(_lambda_def)), u);
-        const int nlambda = static_cast<int>(std::ceil(_lambda_def * ltmp));
+        const int nlambda = static_cast<int>(std::ceil(_lambda_def * ltmp));
         this->_parameters._lambda = nlambda;
         this->_parameters._sigma_init = nsigma;
         this->_parameters.initialize_parameters();
