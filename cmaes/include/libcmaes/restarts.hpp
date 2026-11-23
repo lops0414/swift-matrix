@@ -53,8 +53,6 @@ protected:
     void reset_search_state() {
         this->_solutions = CMASolutions(this->_parameters);
         this->_niter = 0;
-        std::printf("RESET lambda=%d sigma=%.17g xmean=%.17g %.17g %.17g\n", this->_parameters._lambda, this->_solutions._sigma,
-            this->_solutions._xmean.dense_data[0], this->_solutions._xmean.dense_data[1], this->_solutions._xmean.dense_data[2]);
     }
 
     void capture_best_solution(CMASolutions& best_run) {
@@ -111,8 +109,6 @@ public:
             }
             this->_parameters.set_max_fevals(_max_fevals);
             CMAStrategy<TCovarianceUpdate, TGenoPheno>::optimize(evalf, askf, tellf);
-            std::printf("MAIN restart=%d f=%.17g evals=%d niter=%d status=%d\n", restart,
-                this->_solutions.best_candidate().get_fvalue(), this->_nevals, this->_niter, this->_solutions._run_status);
             budgets[0] += this->_solutions._niter * this->_parameters._lambda;
             Base::capture_best_solution(best_run);
         }
