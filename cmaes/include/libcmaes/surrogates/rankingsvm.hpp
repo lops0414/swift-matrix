@@ -88,7 +88,7 @@ public:
         if (nalphas <= 0) return;
         _C = dVec(std::vector<std::size_t>{ static_cast<std::size_t>(nalphas) }, _Cval);
         for (int i = 0; i < nalphas; ++i) {
-            _C[static_cast<std::size_t>(i)] = _Cval * std::pow(static_cast<double>(nalphas - i), 2.0);
+            _C[static_cast<std::size_t>(nalphas - 1 - i)] = _Cval * std::pow(static_cast<double>(nalphas - i), 2.0);
         }
         _dKij = dMat(std::vector<std::size_t>{ static_cast<std::size_t>(nalphas), static_cast<std::size_t>(nalphas) }, 0.0);
         _alpha = dVec(std::vector<std::size_t>{ static_cast<std::size_t>(nalphas) }, 0.0);

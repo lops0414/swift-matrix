@@ -14,7 +14,14 @@ int main() {
     libcmaes::dVec mean(std::vector<std::size_t>{ dim }, 0.0);
     libcmaes::RankingSVM<libcmaes::RBFKernel> ranker;
     ranker.train(x, 2000, cov, mean);
-    std::printf("gamma %.17g\\n", ranker._kernel._gamma);
+    std::printf("gamma %.17g\n", ranker._kernel._gamma);
+    std::printf("alpha");
+    for (int i = 0; i < ranker._alpha.size(); ++i) std::printf(" %.17g", ranker._alpha.dense_data[i]);
+    std::printf("\nC");
+    for (int i = 0; i < ranker._C.size(); ++i) std::printf(" %.17g", ranker._C.dense_data[i]);
+    std::printf("\ndK");
+    for (int i = 0; i < ranker._dKij.shape[0]; ++i) std::printf(" %.17g", ranker._dKij.dense_data[i * ranker._dKij.shape[1] + i]);
+    std::printf("\n");
     libcmaes::dMat test = x;
     libcmaes::dMat train = x;
     libcmaes::dVec fit;
