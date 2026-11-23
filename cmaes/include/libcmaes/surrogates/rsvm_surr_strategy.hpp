@@ -128,6 +128,7 @@ public:
         }
         std::sort(selected.begin(), selected.end(),
             [](const Candidate& lhs, const Candidate& rhs) { return lhs.get_fvalue() < rhs.get_fvalue(); });
+        std::printf("\n");
         selected.at(0).set_fvalue(this->_func(
             this->_parameters.get_gp().pheno(selected.at(0).get_x_dvec()).dense_data.data(),
             selected.at(0).get_x_size()));
@@ -154,6 +155,7 @@ public:
                 ++count;
             }
         }
+        std::printf("\n");
         for (std::size_t i = 1; i < selected.size(); ++i)
             if (used.find(static_cast<int>(i)) == used.end())
                 selected.at(i).set_fvalue(std::numeric_limits<double>::max());
