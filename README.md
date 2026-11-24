@@ -1,12 +1,12 @@
 # swift-matrix
 
-`swift-matrix` 是一个 C++20 科学计算库原型：以 `np::Mat<T>` 提供 NumPy 风格的矩阵/张量 API，并带有并行执行、分块矩阵乘法、SIMD 向量化和运行时调优。
+`swift-matrix` 是一个 C++23 模块化科学计算库：以 `np::Mat<T>` 提供 NumPy 风格的矩阵/张量 API，并带有并行执行、分块矩阵乘法、SIMD 向量化和运行时调优。
 
-本仓库同时包含 `cmaes/`：以 `reference/cma-es`（libcmaes 0.10）为蓝本的 1:1 C++ 移植，底层完全基于 `np::Mat`，不依赖 Eigen。
+本仓库同时包含 `cmaes/`：以 `reference/cma-es`（libcmaes 0.10）为蓝本的 1:1 C++ 移植，底层完全基于 `np::Mat`，不依赖 Eigen，也不依赖 libsvm。核心 cmaes 与 15 个算法分支已逐位对齐，对应 tag `cmaes-1to1`；公共导出的严格收口对应 tag `strict-b`。
 
 ## 构建：必须开启宽指令集
 
-矩阵后端通过 `__AVX2__` / `__AVX512F__` 等编译期宏选择 `np::detail::simd_traits`。**CMake 默认显式开启 AVX2；如果关闭，`static_assert` 会直接拒绝编译**，避免“看似构建成功、实际没有加速”。
+矩阵后端通过 `__AVX2__` / `__AVX512F__` 等编译期宏选择 `np::SimdTraits`。**CMake 默认显式开启 AVX2；如果关闭，`static_assert` 会直接拒绝编译**，避免“看似构建成功、实际没有加速”。
 
 ```powershell
 cmake -S . -B build-avx2 -G "Visual Studio 18 2026" -A x64 -DNP_SIMD_ARCH=avx2
@@ -73,7 +73,7 @@ AVX2 相对 SSE2 在 512² 矩阵乘法上约 **2.3x**，验证了宽指令集�
 `np::MatView<T>` 使用 `std::span<T>` + shape + strides，**不拥有内存、不延长生命周期、不做引用计数**。底层 `Mat` 必须由调用方保证存活；需要独立数据时用 `to_owned()`。详见 [docs/MAT_VIEW.md](docs/MAT_VIEW.md)。
 
 ```cpp
-#include <np/mat_view.hpp>
+import np;
 np::Mat<double> owner = {1, 2, 3, 4};
 np::MatView<double> view(owner);
 view[1] = 20.0; // owner[1] 同步改变
@@ -93,11 +93,12 @@ view[1] = 20.0; // owner[1] 同步改变
 - 批次 8（已完成）：创建/转换/工厂/范围、位计数/掩码、random 补充、`polyroots`，约 30 个名字；测试目标 `numpy_extras4_tests`。
 - 批次 9（已完成）：`diff`/`gradient`/`trapezoid`/`unwrap`/`*_indices_from`/`require`/`where`/`f`，约 11 个名字；测试目标 `numpy_extras5_tests`。
 - 2026-11-08 增补：一般非对称 `eig`（复数结果）、多操作数 `einsum`、多轴 `tensordot`；测试目标仍为 `numpy_linalg_tests` / `numpy_extras_tests`。
+- 2026-11-23 结构整理：`extras.hpp`、`extras2..6.hpp`、`random_extra.hpp`、`view_extras.hpp` 已合并为单一 `include/np/compat/extras.hpp`；批次测试目标名保持不变。
 - 仍待完成：少量顶层边界、谱/核范数、`MatView` 全函数接入、覆盖率门禁。
 - 明确排除：运行时 dtype、ndarray view/strides、`ma`、I/O、datetime/string/object。
 
 ```cpp
-#include <np/compat.hpp>
+import np;
 
 np::Mat<double> a = { 1.0, 2.0, 3.0 };
 np::Mat<double> b = np::compat::sin(a);
@@ -107,13 +108,15 @@ double total = np::compat::sum(a);
 ## 矩阵库设计
 
 - `np::Mat<T>`：动态形状、行主序 dense 存储、稀疏 CSR 转换、切片/广播/归约。
-- `np::detail`
-  - `simd_traits`：SSE2 / AVX / AVX2 / AVX-512 / NEON 的可移植向量抽象；
-  - `dense_blocked_matmul`：分块 + 多线程矩阵乘法；
-  - `dot_unrolled`：多累加器 SIMD 点积；
-  - `transpose_dense`：并行转置；
+- 公开实现实体（不再使用 `np::detail` / `np::kernel`）：
+  - `np::SimdTraits<T>`：SSE2 / AVX / AVX2 / AVX-512 / NEON 的可移植向量抽象；
+  - `np::MatElementwiseKernel`：逐元素与标量 SIMD 内核；
+  - `np::MatExpressionKernel<T, Op>`：惰性表达式内核；
+  - `np::dense_blocked_matmul` 已收口为非导出内部实现，公开入口为 `np::Mat` 的乘法；
+  - `np::dot_unrolled`：多累加器 SIMD 点积；
+  - `np::transpose_dense`：并行转置；
   - 运行时 cache-aware 调优。
-- `np::linalg`：对称 Jacobi 特征分解、对称逆平方根、`diag` / `outer` / `matvec` 等 CMA-ES 所需的小型线性代数层。
+- `np::linalg`：对称精确特征分解、对称逆平方根、`diag` / `outer` / `matvec` 等 CMA-ES 所需的小型线性代数层。
 
 ## cmaes：libcmaes 0.10 的 np::Mat 移植
 
@@ -142,7 +145,7 @@ cmaes/examples/example_sphere.cpp
 示例：
 
 ```cpp
-#include <libcmaes/cmaes.hpp>
+import np;
 
 libcmaes::FitFunc sphere = [](const double* x, const int n) {
     double sum = 0.0;
@@ -158,9 +161,17 @@ auto solutions = libcmaes::cmaes(sphere, parameters);
 
 ### 移植范围
 
-已移植：核心 CMA-ES 全/对角/VD 更新、active 更新、IPOP/BIPOP 重启、参数、解、停止条件、边界/缩放、采样器、梯度注入、TPA、`ESOptimizer` 和 `cmaes()` 分发。
+已移植：核心 CMA-ES 全/对角/VD 更新、active 更新、IPOP/BIPOP 重启、参数、解、停止条件、边界/缩放、采样器、梯度注入、TPA、`ESOptimizer`、`cmaes()`/`surrcmaes()` 分发，以及 `errstats`、`contour`、`RankingSVM`、`RSVMSurrogateStrategy`、ACMS 代理评估流程。
 
-尚未移植：`errstats`、`surrogates`、`contour`、`lli` 等旁路工具/代理模型。它们不属于核心优化路径；如需使用请在 `cmaes/` 下按同样规则新增并补测试。
+对齐验证：
+
+- 核心 2D–10D、lambda20：54 代逐位一致；
+- lambda11：54 代逐位一致；
+- 15/15 算法分支一致；
+- `surrcmaes` 的 ACMS 评估次数与选择候选逐位一致；
+- 与 `reference/cma-es` 的差分脚本位于 `tests/differential/`。
+
+仍未覆盖：`lli` 等非核心旁路工具；如需使用按同样 1:1 规则新增并补测试。
 
 ## TODO
 
@@ -170,11 +181,12 @@ auto solutions = libcmaes::cmaes(sphere, parameters);
 
 仓库根目录 [AGENTS.md](AGENTS.md) 与 [.cursor/rules/martrix.mdc](.cursor/rules/martrix.mdc) 记录了强制约束：
 
-1. C++20 + RAII，禁止裸资源管理；
+1. C++23 模块（`import std;`、`export module`）+ RAII，禁止裸资源管理；
 2. CMake 必须开启宽指令集，`static_assert` 不得弱化；
 3. 测试只用 `utils::console` 与 `aver::verify`；
 4. 新增功能必须补测试并通过 `ctest`；
-5. cma-es 保持 1:1 API/公式，`reference/` 只读。
+5. cma-es 保持 1:1 API/公式，`reference/` 只读；
+6. 公共导出的唯一依据是 `docs/MODULE_PUBLIC_API.md`，`scripts/audit_exports.ps1` 对导出实体做双向 diff，非空即失败。
 
 ## 参考
 
