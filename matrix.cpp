@@ -41,10 +41,10 @@ void test_simd_backend() {
 #endif
     constexpr std::size_t double_width = np::simd_width_double;
     constexpr std::size_t float_width = np::simd_width_float;
-    static_assert(np::SimdTraits<double>::vec_size >= 4, "public np::SimdTraits<double> must be AVX2 width");
-    static_assert(np::SimdTraits<float>::vec_size >= 8, "public np::SimdTraits<float> must be AVX2 width");
-    static_assert(sizeof(np::MatElementwiseKernel) > 0, "public MatElementwiseKernel must be visible");
-    static_assert(sizeof(np::MatmulTuning) > 0 && sizeof(np::TransposeTuning) > 0 &&
+    aver::verify(np::SimdTraits<double>::vec_size >= 4, "public np::SimdTraits<double> must be AVX2 width");
+    aver::verify(np::SimdTraits<float>::vec_size >= 8, "public np::SimdTraits<float> must be AVX2 width");
+    aver::verify(sizeof(np::MatElementwiseKernel) > 0, "public MatElementwiseKernel must be visible");
+    aver::verify(sizeof(np::MatmulTuning) > 0 && sizeof(np::TransposeTuning) > 0 &&
         sizeof(np::DotTuning) > 0 && sizeof(np::MatmulWorkspace<double>) > 0,
         "public kernel tuning/workspace types must be visible");
     utils::console("  simd_traits<double>::vec_size = {}\n", double_width).wait();
