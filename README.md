@@ -93,7 +93,7 @@ view[1] = 20.0; // owner[1] 同步改变
 - 批次 8（已完成）：创建/转换/工厂/范围、位计数/掩码、random 补充、`polyroots`，约 30 个名字；测试目标 `numpy_extras4_tests`。
 - 批次 9（已完成）：`diff`/`gradient`/`trapezoid`/`unwrap`/`*_indices_from`/`require`/`where`/`f`，约 11 个名字；测试目标 `numpy_extras5_tests`。
 - 2026-11-08 增补：一般非对称 `eig`（复数结果）、多操作数 `einsum`、多轴 `tensordot`；测试目标仍为 `numpy_linalg_tests` / `numpy_extras_tests`。
-- 2026-11-23 结构整理：`extras.hpp`、`extras2..6.hpp`、`random_extra.hpp`、`view_extras.hpp` 已合并为单一 `include/np/compat/extras.hpp`；批次测试目标名保持不变。
+- 2026-11-23 结构整理：`extras.hpp`、`extras2..6.hpp`、`random_extra.hpp`、`view_extras.hpp` 已合并为单一 `include/np/compat/extras.hpp`；批次 6–9 的测试也已合并进唯一的 `numpy_extras_tests` target。
 - 仍待完成：少量顶层边界、谱/核范数、`MatView` 全函数接入、覆盖率门禁。
 - 明确排除：运行时 dtype、ndarray view/strides、`ma`、I/O、datetime/string/object。
 

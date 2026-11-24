@@ -199,70 +199,10 @@ if(NP_BUILD_TESTS)
     endif()
     add_test(NAME numpy_extras_tests COMMAND numpy_extras_tests)
 
-    add_executable(numpy_extras2_tests tests/test_numpy_extras2.cpp)
-    target_link_libraries(numpy_extras2_tests PRIVATE swift_matrix)
-    target_include_directories(numpy_extras2_tests PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/deps
-        ${CMAKE_CURRENT_SOURCE_DIR}/include)
-    np_apply_simd(numpy_extras2_tests PRIVATE)
-    if(MSVC)
-        target_compile_options(numpy_extras2_tests PRIVATE /utf-8 /W4 /permissive-)
-    else()
-        target_compile_options(numpy_extras2_tests PRIVATE -Wall -Wextra -Wpedantic)
-    endif()
-    add_test(NAME numpy_extras2_tests COMMAND numpy_extras2_tests)
 
-    add_executable(numpy_extras3_tests tests/test_numpy_extras3.cpp)
-    target_link_libraries(numpy_extras3_tests PRIVATE swift_matrix)
-    target_include_directories(numpy_extras3_tests PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/deps
-        ${CMAKE_CURRENT_SOURCE_DIR}/include)
-    np_apply_simd(numpy_extras3_tests PRIVATE)
-    if(MSVC)
-        target_compile_options(numpy_extras3_tests PRIVATE /utf-8 /W4 /permissive-)
-    else()
-        target_compile_options(numpy_extras3_tests PRIVATE -Wall -Wextra -Wpedantic)
-    endif()
-    add_test(NAME numpy_extras3_tests COMMAND numpy_extras3_tests)
 
-    add_executable(numpy_extras4_tests tests/test_numpy_extras4.cpp)
-    target_link_libraries(numpy_extras4_tests PRIVATE swift_matrix)
-    target_include_directories(numpy_extras4_tests PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/deps
-        ${CMAKE_CURRENT_SOURCE_DIR}/include)
-    np_apply_simd(numpy_extras4_tests PRIVATE)
-    if(MSVC)
-        target_compile_options(numpy_extras4_tests PRIVATE /utf-8 /W4 /permissive-)
-    else()
-        target_compile_options(numpy_extras4_tests PRIVATE -Wall -Wextra -Wpedantic)
-    endif()
-    add_test(NAME numpy_extras4_tests COMMAND numpy_extras4_tests)
 
-    add_executable(numpy_extras5_tests tests/test_numpy_extras5.cpp)
-    target_link_libraries(numpy_extras5_tests PRIVATE swift_matrix)
-    target_include_directories(numpy_extras5_tests PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/deps
-        ${CMAKE_CURRENT_SOURCE_DIR}/include)
-    np_apply_simd(numpy_extras5_tests PRIVATE)
-    if(MSVC)
-        target_compile_options(numpy_extras5_tests PRIVATE /utf-8 /W4 /permissive-)
-    else()
-        target_compile_options(numpy_extras5_tests PRIVATE -Wall -Wextra -Wpedantic)
-    endif()
-    add_test(NAME numpy_extras5_tests COMMAND numpy_extras5_tests)
 
-    add_executable(numpy_extras6_tests tests/test_numpy_extras6.cpp)
-    target_link_libraries(numpy_extras6_tests PRIVATE swift_matrix)
-    target_include_directories(numpy_extras6_tests PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/deps
-        ${CMAKE_CURRENT_SOURCE_DIR}/include)
-    np_apply_simd(numpy_extras6_tests PRIVATE)
-    if(MSVC)
-        target_compile_options(numpy_extras6_tests PRIVATE /utf-8 /W4 /permissive-)
-    else()
-        target_compile_options(numpy_extras6_tests PRIVATE -Wall -Wextra -Wpedantic)
-    endif()
-    add_test(NAME numpy_extras6_tests COMMAND numpy_extras6_tests)
 
     add_executable(view_manipulation_tests tests/test_view_manipulation.cpp)
     target_link_libraries(view_manipulation_tests PRIVATE swift_matrix)
