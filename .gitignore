@@ -9,3 +9,6 @@ build-*/
 CMakeUserPresets.json
 # Read-only third-party reference; not part of the build
 reference/
+
+# local consumer smoke test (not part of the library)
+consumer-child/

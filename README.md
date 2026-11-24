@@ -171,7 +171,7 @@ auto solutions = libcmaes::cmaes(sphere, parameters);
 - `surrcmaes` 的 ACMS 评估次数与选择候选逐位一致；
 - 与 `reference/cma-es` 的差分脚本位于 `tests/differential/`。
 
-仍未覆盖：`lli` 等非核心旁路工具；如需使用按同样 1:1 规则新增并补测试。
+`reference/cma-es` 中不存在 `lli` 的实现或公开头文件，因此不存在该移植缺口；本仓库未引入任何 reference 之外的旁路依赖。
 
 ## TODO
 

@@ -1,5 +1,0 @@
-﻿cmake_minimum_required(VERSION 4.5)
-project(np_consumer LANGUAGES CXX)
-include("${CMAKE_CURRENT_SOURCE_DIR}/../include/np/np.cmake")
-add_executable(consumer main.cpp)
-target_link_libraries(consumer PRIVATE swift_matrix_modules)
