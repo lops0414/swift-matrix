@@ -1,11 +1,7 @@
 # Swift-matrix consumer include file.
 #
-# Usable from a parent, child or sibling CMake project:
-#
 #   include("<path>/include/np/np.cmake")
 #   target_link_libraries(app PRIVATE swift_matrix_modules)  # import np;
-#
-# All include paths are derived from this file's location.
 
 if(CMAKE_VERSION VERSION_LESS 4.5)
     message(FATAL_ERROR "swift-matrix modules require CMake 4.5+ (found ${CMAKE_VERSION})")
@@ -56,19 +52,18 @@ function(_np_apply_simd target scope)
 endfunction()
 
 if(NOT TARGET swift_matrix_modules)
-    set(_np_module_sources
-        "${_np_module_dir}/np.hpp"
-        "${_np_module_dir}/np_core.hpp"
-        "${_np_module_dir}/np_compat.hpp")
-    set_source_files_properties(${_np_module_sources} PROPERTIES
+    set(_np_module_sources "${_np_module_dir}/core/np.hpp")
+    set(_np_module_impl_sources "${_np_module_dir}/core/execution_backend.cpp")
+    set_source_files_properties(${_np_module_sources} ${_np_module_impl_sources} PROPERTIES
         LANGUAGE CXX
         CXX_SCAN_FOR_MODULES ON)
     add_library(swift_matrix_modules STATIC)
     target_sources(swift_matrix_modules
         PUBLIC FILE_SET CXX_MODULES
         TYPE CXX_MODULES
-        BASE_DIRS "${_np_module_dir}"
+        BASE_DIRS "${_np_module_dir}/core"
         FILES ${_np_module_sources})
+    target_sources(swift_matrix_modules PRIVATE ${_np_module_impl_sources})
     target_include_directories(swift_matrix_modules PUBLIC
         "${_np_include_dir}"
         "${_np_root_dir}/cmaes/include")
@@ -81,7 +76,7 @@ if(NOT TARGET swift_matrix_modules)
         CXX_SCAN_FOR_MODULES ON
         CXX_MODULE_STD ON)
     if(MSVC)
-        target_compile_options(swift_matrix_modules PRIVATE /utf-8 /W4 /permissive-)
+        target_compile_options(swift_matrix_modules PRIVATE /utf-8 /W4 /permissive- /wd5244)
     else()
         target_compile_options(swift_matrix_modules PRIVATE -Wall -Wextra -Wpedantic)
     endif()

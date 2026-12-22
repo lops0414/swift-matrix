@@ -57,18 +57,18 @@ function(np_apply_simd target scope)
     endif()
 endfunction()
 
-# C++23 module interface: import np;  (partitions: :core, :compat, :cmaes)
+# C++23 module interface: import np; (single unified module unit + PIMPL backend impl)
 set(NP_MODULE_SOURCES
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/np/np.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/np/np_core.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/np/np_compat.hpp
-    ${CMAKE_CURRENT_SOURCE_DIR}/include/np/np_cmaes.hpp)
-set_source_files_properties(${NP_MODULE_SOURCES} PROPERTIES
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/np/core/np.hpp)
+set(NP_MODULE_IMPL_SOURCES
+    ${CMAKE_CURRENT_SOURCE_DIR}/include/np/core/execution_backend.cpp)
+set_source_files_properties(${NP_MODULE_SOURCES} ${NP_MODULE_IMPL_SOURCES} PROPERTIES
     LANGUAGE CXX
     CXX_SCAN_FOR_MODULES ON)
 
 add_library(swift_matrix_modules STATIC)
 target_sources(swift_matrix_modules PUBLIC FILE_SET CXX_MODULES FILES ${NP_MODULE_SOURCES})
+target_sources(swift_matrix_modules PRIVATE ${NP_MODULE_IMPL_SOURCES})
 target_include_directories(swift_matrix_modules PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/cmaes/include)
@@ -81,7 +81,7 @@ set_target_properties(swift_matrix_modules PROPERTIES
     CXX_SCAN_FOR_MODULES ON
     CXX_MODULE_STD ON)
 if(MSVC)
-    target_compile_options(swift_matrix_modules PRIVATE /utf-8 /W4 /permissive-)
+    target_compile_options(swift_matrix_modules PRIVATE /utf-8 /W4 /permissive- /wd5244)
 else()
     target_compile_options(swift_matrix_modules PRIVATE -Wall -Wextra -Wpedantic)
 endif()
@@ -268,6 +268,19 @@ if(NP_BUILD_TESTS)
         target_compile_options(mat_view_tests PRIVATE -Wall -Wextra -Wpedantic)
     endif()
     add_test(NAME mat_view_tests COMMAND mat_view_tests)
+
+    add_executable(execution_npu_tests tests/test_execution_npu.cpp)
+    target_link_libraries(execution_npu_tests PRIVATE swift_matrix)
+    target_include_directories(execution_npu_tests PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/deps
+        ${CMAKE_CURRENT_SOURCE_DIR}/include)
+    np_apply_simd(execution_npu_tests PRIVATE)
+    if(MSVC)
+        target_compile_options(execution_npu_tests PRIVATE /utf-8 /W4 /permissive-)
+    else()
+        target_compile_options(execution_npu_tests PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+    add_test(NAME execution_npu_tests COMMAND execution_npu_tests)
 endif()
 
 if(NP_BUILD_EXAMPLES)

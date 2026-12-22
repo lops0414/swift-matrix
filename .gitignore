@@ -12,3 +12,6 @@ reference/
 
 # local consumer smoke test (not part of the library)
 consumer-child/
+
+# local editor / agent rules
+.cursor/

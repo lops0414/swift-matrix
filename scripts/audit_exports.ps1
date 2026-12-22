@@ -41,8 +41,8 @@ if (-not $failed) { Pass 'public API list key entries present' }
 $exportBlocks = @(Select-String -Path $allFiles -Pattern '^\s*export\s*\{' -ErrorAction SilentlyContinue)
 if ($exportBlocks.Count -gt 0) { $exportBlocks | ForEach-Object { Fail "export block: $($_.Path):$($_.LineNumber)" } } else { Pass 'no export blocks' }
 
-$nsExports = @(Select-String -Path $allFiles -Pattern '^\s*export\s+namespace\s+' -ErrorAction SilentlyContinue | Where-Object { $_.Line -notmatch 'np::compat|cma = libcmaes' })
-if ($nsExports.Count -gt 0) { $nsExports | ForEach-Object { Fail "unexpected exported namespace: $($_.Path):$($_.LineNumber): $($_.Line.Trim())" } } else { Pass 'only np::compat namespace exported' }
+$nsExports = @(Select-String -Path $allFiles -Pattern '^\s*export\s+namespace\s+' -ErrorAction SilentlyContinue | Where-Object { $_.Line -notmatch 'np::compat|np::execution|cma = libcmaes' })
+if ($nsExports.Count -gt 0) { $nsExports | ForEach-Object { Fail "unexpected exported namespace: $($_.Path):$($_.LineNumber): $($_.Line.Trim())" } } else { Pass 'only np::compat / np::execution namespaces exported' }
 
 $exportCount = @(Select-String -Path $allFiles -Pattern '^\s*export\s+' -ErrorAction SilentlyContinue).Count
 Write-Host "INFO: export declarations = $exportCount"

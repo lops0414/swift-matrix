@@ -29,7 +29,9 @@ void test_products_and_solve() {
 
     const Mat<double> product = np::compat::matmul(a_view, b_view);
     aver::verify(product[0] == 10.0 && product[3] == 14.0, "np::compat::matmul(MatView)");
-    aver::verify(close(np::compat::dot(MatView<double>(*new Mat<double>{ 1.0, 2.0 }), MatView<double>(*new Mat<double>{ 3.0, 4.0 })), 11.0),
+    Mat<double> v1 = { 1.0, 2.0 };
+    Mat<double> v2 = { 3.0, 4.0 };
+    aver::verify(close(np::compat::dot(MatView<double>(v1), MatView<double>(v2)), 11.0),
         "np::compat::dot(MatView)");
     aver::verify(close(np::compat::det(a_view), 10.0), "np::compat::det(MatView)");
     Mat<double> rhs = { 1.0, 2.0 };

@@ -2,17 +2,11 @@
 #ifndef LIBCMAES_CMAES_HPP
 #define LIBCMAES_CMAES_HPP
 
-#include <libcmaes/cmastrategy.hpp>
-#include <libcmaes/esoptimizer.hpp>
-#include <libcmaes/restarts.hpp>
-#include <libcmaes/updates.hpp>
-#include <libcmaes/contour.h>
-#include <libcmaes/pli.h>
-#include <libcmaes/llogging.h>
-#include <libcmaes/errstats.h>
-#include <libcmaes/surrogatestrategy.h>
-#include <libcmaes/surrogates/rankingsvm.hpp>
-#include <libcmaes/surrogates/rsvm_surr_strategy.hpp>
+// libcmaes 0.10 顶层入口（共 5 个头文件：types / state / strategy / surrogates / cmaes）
+
+#include <libcmaes/types.hpp>
+#include <libcmaes/state.hpp>
+#include <libcmaes/strategy.hpp>
 
 export namespace cma = libcmaes;
 
@@ -39,24 +33,22 @@ namespace libcmaes {
 export inline const char* version() { return "0.10-port-np-mat"; }
 
 export struct CMARunner {
-
-template <class TStrategy, class TGenoPheno>
-static CMASolutions run_strategy(const FitFunc& func, CMAParameters<TGenoPheno>& parameters,
-    const CMASolutions& start,
-    ProgressFunc<CMAParameters<TGenoPheno>, CMASolutions> progress,
-    GradFunc gradient,
-    PlotFunc<CMAParameters<TGenoPheno>, CMASolutions> plot) {
-    ESOptimizer<TStrategy, CMAParameters<TGenoPheno>, CMASolutions> optimizer =
-        start.cov().size() == 0
-        ? ESOptimizer<TStrategy, CMAParameters<TGenoPheno>, CMASolutions>(func, parameters)
-        : ESOptimizer<TStrategy, CMAParameters<TGenoPheno>, CMASolutions>(func, parameters, start);
-    if (progress) optimizer.set_progress_func(progress);
-    if (gradient) optimizer.set_gradient_func(gradient);
-    if (plot) optimizer.set_plot_func(plot);
-    optimizer.optimize();
-    return optimizer.get_solutions();
-}
-
+    template <class TStrategy, class TGenoPheno>
+    static CMASolutions run_strategy(const FitFunc& func, CMAParameters<TGenoPheno>& parameters,
+        const CMASolutions& start,
+        ProgressFunc<CMAParameters<TGenoPheno>, CMASolutions> progress,
+        GradFunc gradient,
+        PlotFunc<CMAParameters<TGenoPheno>, CMASolutions> plot) {
+        const bool is_fresh = (start.cov().size() == 0 && start.sepcov().size() == 0);
+        ESOptimizer<TStrategy, CMAParameters<TGenoPheno>, CMASolutions> optimizer = is_fresh
+            ? ESOptimizer<TStrategy, CMAParameters<TGenoPheno>, CMASolutions>(func, parameters)
+            : ESOptimizer<TStrategy, CMAParameters<TGenoPheno>, CMASolutions>(func, parameters, start);
+        if (progress) optimizer.set_progress_func(progress);
+        if (gradient) optimizer.set_gradient_func(gradient);
+        if (plot) optimizer.set_plot_func(plot);
+        optimizer.optimize();
+        return optimizer.get_solutions();
+    }
 };
 
 export template <class TGenoPheno = GenoPheno<NoBoundStrategy>>
@@ -68,11 +60,10 @@ CMASolutions cmaes(const FitFunc& func, CMAParameters<TGenoPheno>& parameters,
     const int algorithm = parameters.get_algo();
     parameters.set_algo(algorithm);
 
-    if (algorithm == sepCMAES || algorithm == sepIPOP_CMAES || algorithm == sepBIPOP_CMAES ||
-        algorithm == sepaCMAES || algorithm == sepaIPOP_CMAES || algorithm == sepaBIPOP_CMAES) {
+    if (algorithm >= sepCMAES && algorithm <= sepaBIPOP_CMAES) {
         if (!parameters.is_sep()) parameters.set_sep();
     }
-    if (algorithm == VD_CMAES || algorithm == VD_IPOP_CMAES || algorithm == VD_BIPOP_CMAES) {
+    if (algorithm >= VD_CMAES && algorithm <= VD_BIPOP_CMAES) {
         if (!parameters.is_vd()) parameters.set_vd();
     }
 
@@ -88,27 +79,21 @@ CMASolutions cmaes(const FitFunc& func, CMAParameters<TGenoPheno>& parameters,
 
     switch (algorithm) {
     case CMAES_DEFAULT:
-        return CMARunner::run_strategy<vanilla>(func, parameters, solutions, progress, gradient, plot);
-    case IPOP_CMAES:
-        return CMARunner::run_strategy<ipop_vanilla>(func, parameters, solutions, progress, gradient, plot);
-    case BIPOP_CMAES:
-        return CMARunner::run_strategy<bipop_vanilla>(func, parameters, solutions, progress, gradient, plot);
-    case aCMAES:
-        return CMARunner::run_strategy<active>(func, parameters, solutions, progress, gradient, plot);
-    case aIPOP_CMAES:
-        return CMARunner::run_strategy<ipop_active>(func, parameters, solutions, progress, gradient, plot);
-    case aBIPOP_CMAES:
-        return CMARunner::run_strategy<bipop_active>(func, parameters, solutions, progress, gradient, plot);
     case sepCMAES:
         return CMARunner::run_strategy<vanilla>(func, parameters, solutions, progress, gradient, plot);
+    case IPOP_CMAES:
     case sepIPOP_CMAES:
         return CMARunner::run_strategy<ipop_vanilla>(func, parameters, solutions, progress, gradient, plot);
+    case BIPOP_CMAES:
     case sepBIPOP_CMAES:
         return CMARunner::run_strategy<bipop_vanilla>(func, parameters, solutions, progress, gradient, plot);
+    case aCMAES:
     case sepaCMAES:
         return CMARunner::run_strategy<active>(func, parameters, solutions, progress, gradient, plot);
+    case aIPOP_CMAES:
     case sepaIPOP_CMAES:
         return CMARunner::run_strategy<ipop_active>(func, parameters, solutions, progress, gradient, plot);
+    case aBIPOP_CMAES:
     case sepaBIPOP_CMAES:
         return CMARunner::run_strategy<bipop_active>(func, parameters, solutions, progress, gradient, plot);
     case VD_CMAES:
@@ -122,11 +107,12 @@ CMASolutions cmaes(const FitFunc& func, CMAParameters<TGenoPheno>& parameters,
     }
 }
 
-extern template CMASolutions cmaes<GenoPheno<NoBoundStrategy>>(
-    const FitFunc&, CMAParameters<GenoPheno<NoBoundStrategy>>&,
-    ProgressFunc<CMAParameters<GenoPheno<NoBoundStrategy>>, CMASolutions>,
-    GradFunc, const CMASolutions&,
-    PlotFunc<CMAParameters<GenoPheno<NoBoundStrategy>>, CMASolutions>);
+} // namespace libcmaes
+
+#include <libcmaes/surrogates.hpp>
+
+namespace libcmaes {
+
 export template <class TGenoPheno = GenoPheno<NoBoundStrategy>>
 CMASolutions surrcmaes(FitFunc& func, CMAParameters<TGenoPheno>& parameters) {
     ESOptimizer<RSVMSurrogateStrategy<CMAStrategy, CovarianceUpdate, TGenoPheno>,
@@ -134,7 +120,7 @@ CMASolutions surrcmaes(FitFunc& func, CMAParameters<TGenoPheno>& parameters) {
     optimizer.optimize();
     return optimizer.get_solutions();
 }
+
 } // namespace libcmaes
 
 #endif // LIBCMAES_CMAES_HPP
-

@@ -122,10 +122,14 @@ MISSING（登记但未导出）任意一项非空都会失败。
 - `np::cmaes_module_version`
 - `np::compat_module_version`
 
+## 异构执行后端（C++26 std::execution）
+
+- `np::execution`（公开命名空间，整命名空间导出，包含 P2300 `scheduler`/`sender`/`receiver`/`operation_state`、`cpu_context`/`cpu_scheduler`、`npu_context`/`npu_scheduler`（Intel NPU Level Zero）、`gpu_context`/`gpu_scheduler`（占位）、`schedule`/`just`/`then`/`bulk`/`starts_on`/`on`/`sync_wait`/`matmul_sender`/`elementwise_sender`）
+
 ## NumPy 兼容层
 
 - `np::compat`（公开命名空间，整命名空间导出）
-- 子模块：`math`、`reductions`、`manipulation`、`linalg`、`fft`、`random`、`polynomial`、`extras`、`view_algorithms`、`view_manipulation`、`view_linalg`、`view_fft_poly`
+- 子模块：`math`、`manipulation`、`linalg`、`spectral_random`
 
 ## CMA-ES 策略与求解器
 
